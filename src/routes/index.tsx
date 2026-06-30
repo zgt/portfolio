@@ -1,90 +1,105 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
+import PortfolioScene from '../components/PortfolioScene'
+import { useLenisScroll } from '../hooks/useLenisScroll'
 
-export const Route = createFileRoute('/')({ component: App })
+export const Route = createFileRoute('/')({ component: Home })
 
-const features = [
+const projects = [
   {
-    title: 'Type-Safe Routing',
-    description: 'Routes and links stay in sync across every page.',
+    eyebrow: 'Portfolio System',
+    title: 'Interactive identity, rendered in motion.',
+    description:
+      'A persistent WebGL layer, scroll-synced DOM, and smooth section choreography built for case studies that feel spatial without losing clarity.',
+    meta: 'R3F / Three.js / Lenis / GSAP',
   },
   {
-    title: 'Server Functions',
-    description: 'Call server code from your UI without creating API boilerplate.',
+    eyebrow: 'Tokilist',
+    title: 'A shared task app with mobile-native behaviors.',
+    description:
+      'Swipe gestures, widgets, shared lists, and cross-platform state for a focused productivity product.',
+    meta: 'Next.js / Expo / tRPC / Drizzle',
   },
   {
-    title: 'Streaming by Default',
-    description: 'Ship progressively rendered responses for faster experiences.',
-  },
-  {
-    title: 'Tailwind Native',
-    description: 'Design quickly with utility-first styling and reusable tokens.',
+    eyebrow: 'Calayo Clothing',
+    title: 'Commission workflow for custom garments.',
+    description:
+      'Client intake, pricing, order tracking, and production status for a clothing studio interface.',
+    meta: 'Next.js / Supabase / Better Auth',
   },
 ] as const
 
-function App() {
+const signals = ['WebGL systems', 'product interfaces', 'fashion tools', 'mobile apps']
+
+function Home() {
+  useLenisScroll()
+
   return (
-    <main className="page-wrap px-4 pb-8 pt-14">
-      <section className="island-shell rise-in relative overflow-hidden rounded-[2rem] px-6 py-10 sm:px-10 sm:py-14">
-        <div className="pointer-events-none absolute -left-20 -top-24 h-56 w-56 rounded-full bg-[radial-gradient(circle,rgba(79,184,178,0.32),transparent_66%)]" />
-        <div className="pointer-events-none absolute -bottom-20 -right-20 h-56 w-56 rounded-full bg-[radial-gradient(circle,rgba(47,106,74,0.18),transparent_66%)]" />
-        <p className="island-kicker mb-3">TanStack Start Base Template</p>
-        <h1 className="display-title mb-5 max-w-3xl text-4xl leading-[1.02] font-bold tracking-tight text-[var(--sea-ink)] sm:text-6xl">
-          Start simple, ship quickly.
-        </h1>
-        <p className="mb-8 max-w-2xl text-base text-[var(--sea-ink-soft)] sm:text-lg">
-          This base starter intentionally keeps things light: two routes, clean
-          structure, and the essentials you need to build from scratch.
-        </p>
-        <div className="flex flex-wrap gap-3">
-          <Link
-            to="/about"
-            className="rounded-full border border-[rgba(50,143,151,0.3)] bg-[rgba(79,184,178,0.14)] px-5 py-2.5 text-sm font-semibold text-[var(--lagoon-deep)] no-underline transition hover:-translate-y-0.5 hover:bg-[rgba(79,184,178,0.24)]"
-          >
-            About This Starter
-          </Link>
-          <a
-            href="https://tanstack.com/router"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-full border border-[rgba(23,58,64,0.2)] bg-white/50 px-5 py-2.5 text-sm font-semibold text-[var(--sea-ink)] no-underline transition hover:-translate-y-0.5 hover:border-[rgba(23,58,64,0.35)]"
-          >
-            Router Guide
-          </a>
+    <main className="portfolio-home">
+      <PortfolioScene />
+
+      <section className="hero-section page-wrap">
+        <div className="hero-copy">
+          <p className="section-kicker">Matt Calayo / creative engineering</p>
+          <h1>Web interfaces with motion, texture, and product discipline.</h1>
+          <p className="hero-lede">
+            I build tactile digital systems for software, clothing, and personal tools:
+            precise enough to ship, expressive enough to remember.
+          </p>
+          <div className="hero-actions" aria-label="Primary links">
+            <a href="#work">View work</a>
+            <a href="mailto:hello@mattcalayo.com">Contact</a>
+          </div>
+        </div>
+
+        <div className="hero-panel" aria-label="Current focus">
+          <p>Current stack</p>
+          <ul>
+            {signals.map((signal) => (
+              <li key={signal}>{signal}</li>
+            ))}
+          </ul>
         </div>
       </section>
 
-      <section className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {features.map(({ title, description }, position) => (
-          <article
-            key={title}
-            className="island-shell feature-card rise-in rounded-2xl p-5"
-            style={{ animationDelay: `${position * 90 + 80}ms` }}
-          >
-            <h2 className="mb-2 text-base font-semibold text-[var(--sea-ink)]">
-              {title}
-            </h2>
-            <p className="m-0 text-sm text-[var(--sea-ink-soft)]">
-              {description}
-            </p>
-          </article>
-        ))}
+      <section className="manifesto-section page-wrap" aria-label="Approach">
+        <p className="section-kicker">Scroll-driven foundation</p>
+        <h2>
+          Lenis smooths the page. WebGL reads scroll velocity. DOM content stays
+          usable, indexable, and easy to edit.
+        </h2>
       </section>
 
-      <section className="island-shell mt-8 rounded-2xl p-6">
-        <p className="island-kicker mb-2">Quick Start</p>
-        <ul className="m-0 list-disc space-y-2 pl-5 text-sm text-[var(--sea-ink-soft)]">
-          <li>
-            Edit <code>src/routes/index.tsx</code> to customize the home page.
-          </li>
-          <li>
-            Update <code>src/components/Header.tsx</code> and{' '}
-            <code>src/components/Footer.tsx</code> for brand links.
-          </li>
-          <li>
-            Add routes in <code>src/routes</code> and tweak visual tokens in{' '}
-            <code>src/styles.css</code>.
-          </li>
-        </ul>
+      <section id="work" className="work-section page-wrap">
+        <div className="section-heading">
+          <p className="section-kicker">Selected work</p>
+          <h2>Systems that move between utility and atmosphere.</h2>
+        </div>
+
+        <div className="project-list">
+          {projects.map((project, index) => (
+            <article className="project-panel" key={project.title}>
+              <div>
+                <p className="project-index">{String(index + 1).padStart(2, '0')}</p>
+                <p className="section-kicker">{project.eyebrow}</p>
+              </div>
+              <div>
+                <h3>{project.title}</h3>
+                <p>{project.description}</p>
+                <span>{project.meta}</span>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="closing-section page-wrap">
+        <p className="section-kicker">Next layer</p>
+        <h2>Drop in real GLB assets, shader image planes, and route transitions from here.</h2>
+        <p>
+          This scaffold is intentionally built around the pieces that matter: a fixed
+          canvas, smoothed scroll, scroll velocity, responsive content bands, and a
+          structure that can grow into Antoine/Nudot-style case-study transitions.
+        </p>
       </section>
     </main>
   )
