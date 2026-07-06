@@ -1,37 +1,42 @@
-import { createFileRoute } from '@tanstack/react-router'
-import PortfolioScene from '../components/PortfolioScene'
-import { useLenisScroll } from '../hooks/useLenisScroll'
+import { createFileRoute } from "@tanstack/react-router";
+import PortfolioScene from "../components/PortfolioScene";
+import { useLenisScroll } from "../hooks/useLenisScroll";
 
-export const Route = createFileRoute('/')({ component: Home })
+export const Route = createFileRoute("/")({ component: Home });
 
 const projects = [
   {
-    eyebrow: 'Portfolio System',
-    title: 'Interactive identity, rendered in motion.',
+    eyebrow: "Calayo Clothing",
+    title: "Commission workflow for custom garments.",
     description:
-      'A persistent WebGL layer, scroll-synced DOM, and smooth section choreography built for case studies that feel spatial without losing clarity.',
-    meta: 'R3F / Three.js / Lenis / GSAP',
+      "Client intake, pricing, order tracking, and production status for a clothing studio interface.",
+    meta: "Next.js / Supabase / Better Auth",
   },
   {
-    eyebrow: 'Tokilist',
-    title: 'A shared task app with mobile-native behaviors.',
+    eyebrow: "Tokilist",
+    title: "A shared task app with mobile-native behaviors.",
     description:
-      'Swipe gestures, widgets, shared lists, and cross-platform state for a focused productivity product.',
-    meta: 'Next.js / Expo / tRPC / Drizzle',
+      "Swipe gestures, widgets, shared lists, and cross-platform state for a focused productivity product.",
+    meta: "Next.js / Expo / tRPC / Drizzle",
   },
   {
-    eyebrow: 'Calayo Clothing',
-    title: 'Commission workflow for custom garments.',
+    eyebrow: "Portfolio System",
+    title: "Interactive identity, rendered in motion.",
     description:
-      'Client intake, pricing, order tracking, and production status for a clothing studio interface.',
-    meta: 'Next.js / Supabase / Better Auth',
+      "A persistent WebGL layer, scroll-synced DOM, and smooth section choreography built for case studies that feel spatial without losing clarity.",
+    meta: "R3F / Three.js / Lenis / GSAP",
   },
-] as const
+] as const;
 
-const signals = ['WebGL systems', 'product interfaces', 'fashion tools', 'mobile apps']
+const signals = [
+  "WebGL systems",
+  "product interfaces",
+  "fashion tools",
+  "mobile apps",
+];
 
 function Home() {
-  useLenisScroll()
+  useLenisScroll();
 
   return (
     <main className="portfolio-home">
@@ -42,8 +47,8 @@ function Home() {
           <p className="section-kicker">Matt Calayo / creative engineering</p>
           <h1>Web interfaces with motion, texture, and product discipline.</h1>
           <p className="hero-lede">
-            I build tactile digital systems for software, clothing, and personal tools:
-            precise enough to ship, expressive enough to remember.
+            I build tactile digital systems for software, clothing, and personal
+            tools: precise enough to ship, expressive enough to remember.
           </p>
           <div className="hero-actions" aria-label="Primary links">
             <a href="#work">View work</a>
@@ -79,7 +84,9 @@ function Home() {
           {projects.map((project, index) => (
             <article className="project-panel" key={project.title}>
               <div>
-                <p className="project-index">{String(index + 1).padStart(2, '0')}</p>
+                <p className="project-index">
+                  {String(index + 1).padStart(2, "0")}
+                </p>
                 <p className="section-kicker">{project.eyebrow}</p>
               </div>
               <div>
@@ -94,13 +101,17 @@ function Home() {
 
       <section className="closing-section page-wrap">
         <p className="section-kicker">Next layer</p>
-        <h2>Drop in real GLB assets, shader image planes, and route transitions from here.</h2>
+        <h2>
+          Drop in real GLB assets, shader image planes, and route transitions
+          from here.
+        </h2>
         <p>
-          This scaffold is intentionally built around the pieces that matter: a fixed
-          canvas, smoothed scroll, scroll velocity, responsive content bands, and a
-          structure that can grow into Antoine/Nudot-style case-study transitions.
+          This scaffold is intentionally built around the pieces that matter: a
+          fixed canvas, smoothed scroll, scroll velocity, responsive content
+          bands, and a structure that can grow into Antoine/Nudot-style
+          case-study transitions.
         </p>
       </section>
     </main>
-  )
+  );
 }
