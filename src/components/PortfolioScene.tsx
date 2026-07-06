@@ -17,7 +17,7 @@ function ScrollRig() {
   const stripMaterial = useMemo(
     () =>
       new THREE.MeshBasicMaterial({
-        color: '#d8fff7',
+        color: '#d8f5dd',
         transparent: true,
         opacity: 0.22,
       }),
@@ -66,7 +66,7 @@ function ScrollRig() {
             roughness={0.16}
             thickness={0.45}
             transmission={0.94}
-            color="#eafbf7"
+            color="#eaf7ec"
           />
         </mesh>
       </Float>
@@ -102,7 +102,7 @@ export default function PortfolioScene() {
       >
         <ambientLight intensity={1.2} />
         <directionalLight color="#ffffff" intensity={2.6} position={[2.5, 3.5, 4]} />
-        <pointLight color="#7ff1d4" intensity={3.8} position={[-2.2, -1.2, 2]} />
+        <pointLight color="#8fd7a5" intensity={3.8} position={[-2.2, -1.2, 2]} />
         <ScrollRig />
       </Canvas>
     </div>

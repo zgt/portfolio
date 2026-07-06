@@ -7,59 +7,23 @@
 }
 
 :root {
-  --ink: #101419;
-  --ink-muted: #47515d;
-  --paper: #f5f1e9;
-  --paper-soft: #ebe5da;
-  --panel: rgba(255, 252, 244, 0.76);
-  --panel-strong: rgba(255, 252, 244, 0.94);
-  --line: rgba(16, 20, 25, 0.14);
-  --accent: #1b7b68;
-  --accent-strong: #0f5f54;
-  --warm: #b65b37;
-  --header-bg: rgba(245, 241, 233, 0.78);
-  --chip-bg: rgba(255, 252, 244, 0.74);
-  --chip-line: rgba(16, 20, 25, 0.16);
-  --shadow: rgba(16, 20, 25, 0.12);
-  --canvas-tint: rgba(255, 252, 244, 0.44);
-}
+  color-scheme: dark;
 
-:root[data-theme="dark"] {
-  --ink: #f4efe6;
-  --ink-muted: #b7b2aa;
-  --paper: #0d1014;
-  --paper-soft: #14191f;
-  --panel: rgba(19, 24, 30, 0.62);
-  --panel-strong: rgba(21, 27, 34, 0.86);
-  --line: rgba(244, 239, 230, 0.14);
-  --accent: #76dcc8;
-  --accent-strong: #b6f5e6;
-  --warm: #e59b79;
-  --header-bg: rgba(13, 16, 20, 0.7);
-  --chip-bg: rgba(244, 239, 230, 0.08);
-  --chip-line: rgba(244, 239, 230, 0.14);
-  --shadow: rgba(0, 0, 0, 0.32);
-  --canvas-tint: rgba(8, 11, 15, 0.48);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --ink: #f4efe6;
-    --ink-muted: #b7b2aa;
-    --paper: #0d1014;
-    --paper-soft: #14191f;
-    --panel: rgba(19, 24, 30, 0.62);
-    --panel-strong: rgba(21, 27, 34, 0.86);
-    --line: rgba(244, 239, 230, 0.14);
-    --accent: #76dcc8;
-    --accent-strong: #b6f5e6;
-    --warm: #e59b79;
-    --header-bg: rgba(13, 16, 20, 0.7);
-    --chip-bg: rgba(244, 239, 230, 0.08);
-    --chip-line: rgba(244, 239, 230, 0.14);
-    --shadow: rgba(0, 0, 0, 0.32);
-    --canvas-tint: rgba(8, 11, 15, 0.48);
-  }
+  --ink: #eef3ea;
+  --ink-muted: #a3b5a6;
+  --paper: #0a140e;
+  --paper-soft: #102016;
+  --panel: rgba(16, 30, 22, 0.62);
+  --panel-strong: rgba(18, 34, 25, 0.86);
+  --line: rgba(232, 240, 230, 0.14);
+  --accent: #8fd7a5;
+  --accent-strong: #c4eecf;
+  --warm: #e6a56e;
+  --header-bg: rgba(10, 20, 14, 0.7);
+  --chip-bg: rgba(232, 240, 230, 0.08);
+  --chip-line: rgba(232, 240, 230, 0.14);
+  --shadow: rgba(2, 10, 6, 0.36);
+  --canvas-tint: rgba(6, 14, 9, 0.48);
 }
 
 * {
@@ -97,8 +61,8 @@ body::before {
   pointer-events: none;
   opacity: 0.5;
   background-image:
-    linear-gradient(rgba(127, 127, 127, 0.08) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(127, 127, 127, 0.08) 1px, transparent 1px);
+    linear-gradient(rgba(106, 138, 116, 0.1) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(106, 138, 116, 0.1) 1px, transparent 1px);
   background-size: 42px 42px;
   mask-image: linear-gradient(180deg, black, transparent 78%);
 }
@@ -153,7 +117,6 @@ button {
 }
 
 .brand-pill,
-.theme-toggle,
 .icon-link {
   display: inline-flex;
   align-items: center;
@@ -187,18 +150,7 @@ button {
   color: var(--ink-muted);
 }
 
-.theme-toggle {
-  min-width: 4.25rem;
-  min-height: 2.5rem;
-  border-radius: 999px;
-  padding-inline: 0.8rem;
-  color: var(--ink);
-  font-size: 0.78rem;
-  font-weight: 700;
-}
-
 .brand-pill:hover,
-.theme-toggle:hover,
 .icon-link:hover {
   transform: translateY(-1px);
   border-color: color-mix(in oklab, var(--accent) 44%, var(--chip-line));
