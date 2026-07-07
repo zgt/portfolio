@@ -1,4 +1,9 @@
-import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
+import {
+  HeadContent,
+  Scripts,
+  createRootRoute,
+  useRouterState,
+} from '@tanstack/react-router'
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
 import { TanStackDevtools } from '@tanstack/react-devtools'
 import Footer from '../components/Footer'
@@ -31,15 +36,20 @@ export const Route = createRootRoute({
 })
 
 function RootDocument({ children }: { children: React.ReactNode }) {
+  // The landing route ships its own nav and work footer per the design.
+  const isLanding = useRouterState({
+    select: (state) => state.location.pathname === '/',
+  })
+
   return (
     <html lang="en">
       <head>
         <HeadContent />
       </head>
       <body className="font-sans antialiased [overflow-wrap:anywhere] selection:bg-[rgba(143,215,165,0.24)]">
-        <Header />
+        {!isLanding && <Header />}
         {children}
-        <Footer />
+        {!isLanding && <Footer />}
         <TanStackDevtools
           config={{
             position: 'bottom-right',

@@ -1,110 +1,330 @@
-import { Canvas, useFrame } from '@react-three/fiber'
-import { Float, MeshTransmissionMaterial } from '@react-three/drei'
-import { useMemo, useRef } from 'react'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { getScrollSnapshot } from '../lib/scrollState'
+import { FluidSolver } from '../lib/fluid/FluidSolver'
+import {
+  TIER_CONFIG,
+  detectQualityTier,
+  type FluidTier,
+} from '../lib/fluid/quality'
+import { getFluidActions, registerFluidActions } from '../lib/fluidBus'
+import { getReadiness, reportReadiness } from '../lib/loadProgress'
+import { consumePointerDeltas, getPointerSnapshot } from '../lib/pointerState'
+import { usePointerInput } from '../hooks/usePointerInput'
 
-function clamp(value: number, min: number, max: number) {
-  return Math.min(Math.max(value, min), max)
-}
+const displayVertexShader = /* glsl */ `
+  void main() {
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`
 
-function ScrollRig() {
-  const group = useRef<THREE.Group>(null)
-  const ring = useRef<THREE.Mesh>(null)
-  const strips = useRef<THREE.Group>(null)
+const displayFragmentShader = /* glsl */ `
+  precision highp float;
 
-  const stripGeometry = useMemo(() => new THREE.BoxGeometry(0.035, 3.2, 0.035), [])
-  const stripMaterial = useMemo(
-    () =>
-      new THREE.MeshBasicMaterial({
-        color: '#d8f5dd',
-        transparent: true,
-        opacity: 0.22,
-      }),
-    [],
+  uniform vec2 uResolution;
+  uniform float uTime;
+  uniform sampler2D uVelocity;
+  uniform sampler2D uDisturbance;
+  uniform vec2 uDisturbanceTexel;
+  uniform float uFlowWarp;
+  uniform float uGradWarp;
+  uniform float uSwell;
+  uniform int uDebug;
+
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+  }
+
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+      u.y
+    );
+  }
+
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
+    for (int i = 0; i < 6; i++) {
+      v += a * noise(p);
+      p = m * p;
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  void main() {
+    vec2 uv = gl_FragCoord.xy / uResolution.xy;
+    float aspect = uResolution.x / uResolution.y;
+
+    vec2 flow = texture2D(uVelocity, uv).xy;
+    float d = texture2D(uDisturbance, uv).x;
+
+    if (uDebug == 1) {
+      gl_FragColor = vec4(0.5 + flow * 0.02, 0.5, 1.0);
+      return;
+    }
+    if (uDebug == 2) {
+      gl_FragColor = vec4(vec3(d), 1.0);
+      return;
+    }
+
+    // Gradient of the disturbance field: pushes the domain outward from
+    // stirred regions so the warp reads as liquid, not smear.
+    // Taps are clamped so runaway accumulation can never blow out the warp.
+    float dl = clamp(texture2D(uDisturbance, uv - vec2(uDisturbanceTexel.x, 0.0)).x, 0.0, 1.5);
+    float dr = clamp(texture2D(uDisturbance, uv + vec2(uDisturbanceTexel.x, 0.0)).x, 0.0, 1.5);
+    float db = clamp(texture2D(uDisturbance, uv - vec2(0.0, uDisturbanceTexel.y)).x, 0.0, 1.5);
+    float dtp = clamp(texture2D(uDisturbance, uv + vec2(0.0, uDisturbanceTexel.y)).x, 0.0, 1.5);
+    vec2 grad = vec2(dr - dl, dtp - db) * 0.5;
+
+    vec2 p = uv;
+    p.x *= aspect;
+    float t = uTime * 0.055;
+
+    vec2 warp = flow * uFlowWarp + grad * uGradWarp * clamp(d, 0.0, 1.5);
+    p += warp;
+
+    vec2 q = vec2(fbm(p + vec2(0.0, t)), fbm(p + vec2(5.2, 1.3) + t));
+    vec2 r = vec2(
+      fbm(p + 3.0 * q + vec2(1.7, 9.2) + t * 1.15),
+      fbm(p + 3.0 * q + vec2(8.3, 2.8))
+    );
+    float f = fbm(p + 2.6 * r);
+    f += clamp(d, 0.0, 1.0) * uSwell;
+    f = clamp(f, 0.0, 1.0);
+
+    vec3 deep = vec3(0.020, 0.086, 0.056);
+    vec3 mid = vec3(0.086, 0.290, 0.180);
+    vec3 bright = vec3(0.30, 0.66, 0.44);
+    vec3 col = mix(deep, mid, smoothstep(0.14, 0.60, f));
+    col = mix(col, bright, smoothstep(0.58, 0.96, f) * 0.9);
+    col += vec3(0.02, 0.05, 0.03) * smoothstep(0.72, 1.0, length(r));
+    col *= 1.0 - 0.34 * pow(distance(uv, vec2(0.5)), 1.5);
+    col += (hash(uv * (uTime + 1.0)) - 0.5) * 0.018;
+
+    gl_FragColor = vec4(col, 1.0);
+  }
+`
+
+const AMBIENT_INTERVAL = 0.12
+const AMBIENT_STRENGTH = 0.16
+const IDLE_AFTER_SECONDS = 5
+const READY_FRAME_COUNT = 12
+
+type DebugMode = 0 | 1 | 2
+
+function FluidField({ tier }: { tier: Exclude<FluidTier, 'static'> }) {
+  usePointerInput()
+  const gl = useThree((state) => state.gl)
+  const [debugMode] = useState<DebugMode>(() => {
+    if (import.meta.env.PROD) return 0
+    const param = new URLSearchParams(window.location.search).get('fluid')
+    if (param === 'debug-velocity') return 1
+    if (param === 'debug-disturbance') return 2
+    return 0
+  })
+
+  const solverRef = useRef<FluidSolver | null>(null)
+  const materialRef = useRef<THREE.ShaderMaterial>(null)
+  const frameCount = useRef(0)
+  const lastInputTime = useRef(0)
+  const idleFrameToggle = useRef(false)
+  const ambient = useRef({ last: 0, x: 0.5, y: 0.5 })
+
+  // Initial values only: R3F clones the uniforms prop into the material, so
+  // per-frame updates must go through materialRef.current.uniforms, never
+  // through this object.
+  const uniforms = useMemo(
+    () => ({
+      uResolution: { value: new THREE.Vector2(1, 1) },
+      uTime: { value: 0 },
+      uVelocity: { value: null as THREE.Texture | null },
+      uDisturbance: { value: null as THREE.Texture | null },
+      uDisturbanceTexel: { value: new THREE.Vector2(1 / 256, 1 / 256) },
+      uFlowWarp: { value: 0.0006 },
+      uGradWarp: { value: 0.35 },
+      uSwell: { value: 0.035 },
+      uDebug: { value: debugMode },
+    }),
+    [debugMode],
   )
 
-  useFrame(({ camera, clock }) => {
-    const { progress, velocity } = getScrollSnapshot()
-    const speed = clamp(Math.abs(velocity) / 42, 0, 1)
-    const elapsed = clock.getElapsedTime()
+  useEffect(() => {
+    const solver = new FluidSolver(gl, TIER_CONFIG[tier])
+    solverRef.current = solver
+    registerFluidActions({
+      splat: (x, y, dx, dy, radiusScale) => solver.splat(x, y, dx, dy, radiusScale),
+    })
+    reportReadiness('gl', 0.7)
+    solver.warmup()
+    reportReadiness('gl', 1)
 
-    camera.position.x = THREE.MathUtils.lerp(camera.position.x, (progress - 0.5) * 1.7, 0.065)
-    camera.position.y = THREE.MathUtils.lerp(camera.position.y, 0.2 - progress * 0.9, 0.055)
-    camera.lookAt(0, 0, 0)
+    return () => {
+      registerFluidActions(null)
+      solver.dispose()
+      solverRef.current = null
+    }
+  }, [gl, tier])
 
-    if (group.current) {
-      group.current.rotation.x = THREE.MathUtils.lerp(group.current.rotation.x, progress * 1.45, 0.05)
-      group.current.rotation.y = THREE.MathUtils.lerp(
-        group.current.rotation.y,
-        elapsed * 0.12 + progress * 2.8,
-        0.055,
+  useFrame(({ clock, gl: renderer }, delta) => {
+    const solver = solverRef.current
+    if (!solver || document.hidden) return
+    const t = clock.getElapsedTime()
+
+    const { dx, dy } = consumePointerDeltas()
+    const pointer = getPointerSnapshot()
+    if (Math.abs(dx) + Math.abs(dy) > 0.0001) {
+      solver.splat(pointer.x, pointer.y, dx, dy)
+      lastInputTime.current = t
+    }
+
+    // Ambient drift: a slow deterministic wander keeps the field faintly
+    // alive at rest and on touch devices with no hover.
+    const amb = ambient.current
+    if (t - amb.last > AMBIENT_INTERVAL) {
+      amb.last = t
+      const nx = 0.5 + 0.34 * Math.sin(t * 0.21) + 0.11 * Math.sin(t * 0.53 + 1.7)
+      const ny = 0.5 + 0.27 * Math.sin(t * 0.17 + 4.2) + 0.1 * Math.cos(t * 0.41)
+      solver.splat(
+        nx,
+        ny,
+        (nx - amb.x) * AMBIENT_STRENGTH,
+        (ny - amb.y) * AMBIENT_STRENGTH,
+        2.2,
       )
-      group.current.scale.setScalar(THREE.MathUtils.lerp(group.current.scale.x, 1 + speed * 0.18, 0.08))
+      amb.x = nx
+      amb.y = ny
     }
 
-    if (ring.current) {
-      ring.current.rotation.z = elapsed * 0.18 - progress * 2.2
+    // After 5s without input, step every other frame; ambient keeps drifting.
+    const idle = t - lastInputTime.current > IDLE_AFTER_SECONDS
+    idleFrameToggle.current = !idleFrameToggle.current
+    if (!idle || idleFrameToggle.current) {
+      solver.step(delta)
     }
 
-    if (strips.current) {
-      strips.current.rotation.z = THREE.MathUtils.lerp(strips.current.rotation.z, progress * 3.6, 0.07)
-      strips.current.position.y = THREE.MathUtils.lerp(strips.current.position.y, -progress * 0.8, 0.07)
+    const mat = materialRef.current
+    if (mat) {
+      mat.uniforms.uVelocity.value = solver.velocityTexture
+      mat.uniforms.uDisturbance.value = solver.disturbanceTexture
+      mat.uniforms.uDisturbanceTexel.value.copy(solver.disturbanceTexelSize)
+      renderer.getDrawingBufferSize(mat.uniforms.uResolution.value)
+      mat.uniforms.uTime.value = t
+    }
+
+    if (frameCount.current < READY_FRAME_COUNT) {
+      frameCount.current += 1
+      reportReadiness('frames', frameCount.current / READY_FRAME_COUNT)
     }
   })
 
   return (
-    <group ref={group}>
-      <Float floatIntensity={0.65} rotationIntensity={0.32} speed={1.2}>
-        <mesh ref={ring} rotation={[0.8, 0.2, 0.6]}>
-          <torusKnotGeometry args={[0.95, 0.12, 220, 18]} />
-          <MeshTransmissionMaterial
-            anisotropicBlur={0.18}
-            chromaticAberration={0.18}
-            distortion={0.42}
-            distortionScale={0.38}
-            roughness={0.16}
-            thickness={0.45}
-            transmission={0.94}
-            color="#eaf7ec"
-          />
-        </mesh>
-      </Float>
-
-      <group ref={strips}>
-        {Array.from({ length: 18 }).map((_, index) => {
-          const angle = (index / 18) * Math.PI * 2
-          const radius = 1.9 + (index % 3) * 0.28
-
-          return (
-            <mesh
-              key={index}
-              geometry={stripGeometry}
-              material={stripMaterial}
-              position={[Math.cos(angle) * radius, Math.sin(angle) * radius, -0.55 - (index % 4) * 0.16]}
-              rotation={[0, 0, angle + Math.PI / 2]}
-              scale={[1, 0.42 + (index % 4) * 0.18, 1]}
-            />
-          )
-        })}
-      </group>
-    </group>
+    <mesh frustumCulled={false}>
+      <planeGeometry args={[2, 2]} />
+      <shaderMaterial
+        ref={materialRef}
+        depthTest={false}
+        depthWrite={false}
+        fragmentShader={displayFragmentShader}
+        uniforms={uniforms}
+        vertexShader={displayVertexShader}
+      />
+    </mesh>
   )
 }
 
+declare global {
+  interface Window {
+    __mcReadiness?: () => number
+    __mcPointer?: () => ReturnType<typeof getPointerSnapshot>
+    __mcFluid?: typeof getFluidActions
+  }
+}
+
+function installDevHooks() {
+  if (import.meta.env.PROD) return
+  window.__mcReadiness = getReadiness
+  window.__mcPointer = getPointerSnapshot
+  window.__mcFluid = getFluidActions
+}
+
+function probeGL(): { hasColorBufferFloat: boolean; rendererString?: string } {
+  try {
+    const canvas = document.createElement('canvas')
+    const gl = canvas.getContext('webgl2')
+    if (!gl) return { hasColorBufferFloat: false }
+    const hasColorBufferFloat = Boolean(
+      gl.getExtension('EXT_color_buffer_float'),
+    )
+    const debugInfo = gl.getExtension('WEBGL_debug_renderer_info')
+    const rendererString = debugInfo
+      ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL))
+      : undefined
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    return { hasColorBufferFloat, rendererString }
+  } catch {
+    return { hasColorBufferFloat: false }
+  }
+}
+
 export default function PortfolioScene() {
+  // Tier starts null on server and client alike (hydration-safe); until it
+  // resolves, .webgl-stage's CSS gradient is the visual — same as the
+  // 'static' tier fallback.
+  const [tier, setTier] = useState<FluidTier | null>(null)
+
+  useEffect(() => {
+    installDevHooks()
+    const override = new URLSearchParams(window.location.search).get('fluid')
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const coarse = window.matchMedia('(pointer: coarse)')
+    const probe = probeGL()
+
+    const compute = () =>
+      detectQualityTier({
+        reducedMotion: reduced.matches,
+        coarsePointer: coarse.matches,
+        dpr: window.devicePixelRatio || 1,
+        hasColorBufferFloat: probe.hasColorBufferFloat,
+        rendererString: probe.rendererString,
+        override,
+      })
+
+    setTier(compute())
+    const onChange = () => setTier(compute())
+    reduced.addEventListener('change', onChange)
+    return () => reduced.removeEventListener('change', onChange)
+  }, [])
+
+  useEffect(() => {
+    if (tier === 'static') {
+      // Nothing to compile or render — unblock the loader immediately.
+      reportReadiness('gl', 1)
+      reportReadiness('frames', 1)
+    }
+  }, [tier])
+
   return (
     <div className="webgl-stage" aria-hidden="true">
-      <Canvas
-        camera={{ fov: 42, position: [0, 0.2, 5.6] }}
-        dpr={[1, 1.8]}
-        gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
-      >
-        <ambientLight intensity={1.2} />
-        <directionalLight color="#ffffff" intensity={2.6} position={[2.5, 3.5, 4]} />
-        <pointLight color="#8fd7a5" intensity={3.8} position={[-2.2, -1.2, 2]} />
-        <ScrollRig />
-      </Canvas>
+      {tier !== null && tier !== 'static' && (
+        <Canvas
+          dpr={[1, 2]}
+          gl={{
+            antialias: false,
+            alpha: false,
+            powerPreference: 'high-performance',
+          }}
+          onCreated={() => reportReadiness('gl', 0.4)}
+        >
+          <FluidField tier={tier} />
+        </Canvas>
+      )}
     </div>
   )
 }
