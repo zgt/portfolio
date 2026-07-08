@@ -1,17 +1,37 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
+import type { MouseEvent } from 'react'
 import gsap from 'gsap'
+import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { useProgress } from '@react-three/drei'
 import PortfolioScene from '../components/PortfolioScene'
+import AboutPanel from '../components/landing/AboutPanel'
+import ContactPanel from '../components/landing/ContactPanel'
+import ProjectPanel from '../components/landing/ProjectPanel'
+import type { ProjectEntry } from '../components/landing/ProjectPanel'
+import { useLenisScroll } from '../hooks/useLenisScroll'
+import { useScrollChoreography } from '../hooks/useScrollChoreography'
 import { getFluidActions } from '../lib/fluidBus'
+import { getLenis } from '../lib/lenisBus'
 import { getReadiness, reportReadiness } from '../lib/loadProgress'
+import { setIntroDone } from '../lib/sceneState'
 
 export const Route = createFileRoute('/')({ component: Home })
 
-const projects = [
-  { title: 'Calayo Clothing', meta: 'Next.js / Supabase / Better Auth', href: '#' },
-  { title: 'Tokilist', meta: 'Next.js / Expo / tRPC / Drizzle', href: '#' },
-] as const
+const projects: ProjectEntry[] = [
+  {
+    title: 'Calayo Clothing',
+    meta: 'Next.js / Supabase / Better Auth',
+    desc: 'Commission platform for a one-person clothing studio — measurements, order tracking, and an admin workflow that stays out of the way.',
+    href: '#',
+  },
+  {
+    title: 'Tokilist',
+    meta: 'Next.js / Expo / tRPC / Drizzle',
+    desc: 'A cross-platform anime watchlist that keeps web and mobile in sync — one shared API, realtime lists, zero duplicate state.',
+    href: '#',
+  },
+]
 
 const NAME = 'Matt Calayo'
 const INTRO_SEEN_KEY = 'mc:introSeen'
@@ -54,7 +74,9 @@ function reportAssetProgress() {
 }
 
 function Home() {
+  useLenisScroll()
   const rootRef = useRef<HTMLElement>(null)
+  useScrollChoreography(rootRef)
   const countRef = useRef<HTMLSpanElement>(null)
   const barRef = useRef<HTMLSpanElement>(null)
   const replayRef = useRef<(() => void) | null>(null)
@@ -62,8 +84,10 @@ function Home() {
   useEffect(() => {
     const html = document.documentElement
     const previousOverflow = html.style.overflow
-    // phase-2: once useLenisScroll is mounted, this becomes lenis.stop()/start()
+    // Belt and braces: the raw overflow lock works pre-hydration, lenis.stop()
+    // covers Lenis's own wheel/touch pipeline (its effect ran before this one).
     html.style.overflow = 'hidden'
+    getLenis()?.stop()
 
     const reducedMotion = window.matchMedia(
       '(prefers-reduced-motion: reduce)',
@@ -72,6 +96,8 @@ function Home() {
     const mountedAt = performance.now()
 
     watchFonts()
+    // The Newsreader swap changes section heights under ScrollTrigger's feet.
+    document.fonts?.ready.then(() => ScrollTrigger.refresh()).catch(() => null)
 
     let revealStarted = false
     let displayed = 0
@@ -89,6 +115,10 @@ function Home() {
 
       const releaseScroll = () => {
         html.style.overflow = previousOverflow
+        getLenis()?.start()
+        setIntroDone(true)
+        // Releasing overflow changes layout metrics this same frame.
+        requestAnimationFrame(() => ScrollTrigger.refresh())
       }
 
       const finishInstantly = () => {
@@ -97,6 +127,9 @@ function Home() {
         gsap.set('[data-morph]', { autoAlpha: 1 })
         gsap.set('.name-rest-track', { xPercent: 0, x: 0 })
         gsap.set('.landing-replay', { autoAlpha: 1 })
+        document
+          .querySelector('.landing-name')
+          ?.classList.add('name-revealed')
         if (countRef.current) countRef.current.textContent = '100'
         releaseScroll()
         sessionStorage.setItem(INTRO_SEEN_KEY, '1')
@@ -137,6 +170,15 @@ function Home() {
             `[data-morph="${key}"]`,
           )
           if (!traveler || !target) return []
+          // Seed the reveal mask: the rest-of-word clip window extends left
+          // under the capital (--cap-w), and the track hides one capital
+          // width deeper so nothing peeks through the glyph before it lands.
+          const rest = target.nextElementSibling as HTMLElement | null
+          if (rest) {
+            rest.style.setProperty('--cap-w', `${target.offsetWidth}px`)
+            const track = rest.querySelector<HTMLElement>('.name-rest-track')
+            if (track) gsap.set(track, { x: -target.offsetWidth })
+          }
           const from = glyphCenter(traveler)
           const to = glyphCenter(target)
           return [
@@ -250,16 +292,27 @@ function Home() {
         tl.set('[data-morph]', { autoAlpha: 1 }, `burst+=${travelDuration}`)
 
         // The rest of each word slides out from behind its capital.
+        const slideDuration = fast ? 0.7 : 0.9
         tl.to(
           '.name-rest-track',
           {
             xPercent: 0,
             x: 0,
-            duration: fast ? 0.7 : 0.9,
+            duration: slideDuration,
             ease: 'power4.out',
             stagger: 0.08 * staggerScale,
           },
           `burst+=${travelDuration + 0.05}`,
+        )
+        // The reveal mask has done its job — drop it so the scroll dissolve
+        // can move chars freely outside the word boxes.
+        tl.call(
+          () =>
+            root
+              .querySelector('.landing-name')
+              ?.classList.add('name-revealed'),
+          undefined,
+          `burst+=${travelDuration + 0.05 + slideDuration + 0.08 * staggerScale}`,
         )
 
         tl.set(
@@ -282,6 +335,12 @@ function Home() {
       }
 
       replayRef.current = () => {
+        // The FLIP measurement assumes an unscrolled viewport; rewind and
+        // re-lock before rebuilding (releaseScroll re-arms at 'enter').
+        getLenis()?.scrollTo(0, { immediate: true })
+        getLenis()?.stop()
+        html.style.overflow = 'hidden'
+        setIntroDone(false)
         gsap.set('.landing-loader', {
           display: 'flex',
           pointerEvents: 'none',
@@ -298,6 +357,9 @@ function Home() {
         gsap.set('[data-morph]', { autoAlpha: 0 })
         gsap.set('.name-rest-track', { xPercent: -101, x: 0 })
         gsap.set('.landing-replay', { autoAlpha: 0 })
+        document
+          .querySelector('.landing-name')
+          ?.classList.remove('name-revealed')
         buildReveal(false)
       }
 
@@ -375,63 +437,97 @@ function Home() {
       window.clearInterval(pollId)
       ctx.revert()
       html.style.overflow = previousOverflow
+      // ctx.revert() clears inline styles but not this class; a StrictMode
+      // remount must replay the reveal from the masked state.
+      document
+        .querySelector('.landing-name')
+        ?.classList.remove('name-revealed')
     }
   }, [])
+
+  const scrollToAnchor =
+    (target: string) => (event: MouseEvent<HTMLAnchorElement>) => {
+      event.preventDefault()
+      getLenis()?.scrollTo(target)
+    }
 
   return (
     <main className="landing" ref={rootRef}>
       <PortfolioScene />
+
+      <div className="scroll-progress" aria-hidden="true">
+        <span className="scroll-progress-fill" />
+      </div>
 
       <nav className="landing-nav">
         <Link to="/" className="landing-brand">
           MC
         </Link>
         <div className="landing-links">
-          <a href="#work">Work</a>
+          <a href="#project-0" onClick={scrollToAnchor('#project-0')}>
+            Work
+          </a>
           <Link to="/about">About</Link>
-          <a href="mailto:matt@mattcalayo.com">Contact</a>
+          <a href="#contact" onClick={scrollToAnchor('#contact')}>
+            Contact
+          </a>
         </div>
       </nav>
 
-      <section className="landing-main">
-        <p className="landing-eyebrow">Portfolio</p>
-        <h1 className="landing-name" aria-label={NAME}>
-          {NAME.split(' ').map((word) => (
-            <span className="name-word" aria-hidden="true" key={word}>
-              <span className="name-char" data-morph={word[0].toLowerCase()}>
-                {word[0]}
-              </span>
-              <span className="name-rest">
-                <span className="name-rest-track">
-                  {word
-                    .slice(1)
-                    .split('')
-                    .map((char, charIndex) => (
-                      <span className="name-char" key={`${word}-${charIndex}`}>
-                        {char}
-                      </span>
-                    ))}
+      <section className="panel panel-hero" data-section="hero">
+        <div className="panel-sticky">
+          <section className="landing-main">
+            <p className="landing-eyebrow">Portfolio</p>
+            <h1 className="landing-name" aria-label={NAME}>
+              {NAME.split(' ').map((word) => (
+                <span className="name-word" aria-hidden="true" key={word}>
+                  <span className="name-char" data-morph={word[0].toLowerCase()}>
+                    {word[0]}
+                  </span>
+                  <span className="name-rest">
+                    <span className="name-rest-track">
+                      {word
+                        .slice(1)
+                        .split('')
+                        .map((char, charIndex) => (
+                          <span className="name-char" key={`${word}-${charIndex}`}>
+                            {char}
+                          </span>
+                        ))}
+                    </span>
+                  </span>
                 </span>
-              </span>
-            </span>
-          ))}
-        </h1>
-        <p className="landing-role">Designer &amp; Developer</p>
+              ))}
+            </h1>
+            <p className="landing-role">Designer &amp; Developer</p>
+          </section>
+
+          <footer className="landing-work">
+            <p className="work-label">Selected&nbsp;Work</p>
+            <div className="work-links">
+              {projects.map((project, index) => (
+                <a
+                  className="work-link"
+                  href={`#project-${index}`}
+                  onClick={scrollToAnchor(`#project-${index}`)}
+                  key={project.title}
+                >
+                  <span className="work-title">
+                    {project.title} <span className="work-arrow">↗</span>
+                  </span>
+                  <span className="work-meta">{project.meta}</span>
+                </a>
+              ))}
+            </div>
+          </footer>
+        </div>
       </section>
 
-      <footer id="work" className="landing-work">
-        <p className="work-label">Selected&nbsp;Work</p>
-        <div className="work-links">
-          {projects.map((project) => (
-            <a className="work-link" href={project.href} key={project.title}>
-              <span className="work-title">
-                {project.title} <span className="work-arrow">↗</span>
-              </span>
-              <span className="work-meta">{project.meta}</span>
-            </a>
-          ))}
-        </div>
-      </footer>
+      {projects.map((project, index) => (
+        <ProjectPanel index={index} project={project} key={project.title} />
+      ))}
+      <AboutPanel />
+      <ContactPanel />
 
       <div className="landing-loader" aria-hidden="true">
         <div className="loader-center">

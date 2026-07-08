@@ -10,6 +10,14 @@ import {
 import { getFluidActions, registerFluidActions } from '../lib/fluidBus'
 import { getReadiness, reportReadiness } from '../lib/loadProgress'
 import { consumePointerDeltas, getPointerSnapshot } from '../lib/pointerState'
+import {
+  SECTION_KEYFRAMES,
+  cloneKeyframe,
+  isIntroDone,
+  sampleSceneState,
+} from '../lib/sceneState'
+import type { SceneKeyframe } from '../lib/sceneState'
+import { getScrollSnapshot } from '../lib/scrollState'
 import { usePointerInput } from '../hooks/usePointerInput'
 
 const displayVertexShader = /* glsl */ `
@@ -29,6 +37,10 @@ const displayFragmentShader = /* glsl */ `
   uniform float uFlowWarp;
   uniform float uGradWarp;
   uniform float uSwell;
+  uniform vec3 uDeep;
+  uniform vec3 uMid;
+  uniform vec3 uBright;
+  uniform float uEnergy;
   uniform int uDebug;
 
   float hash(vec2 p) {
@@ -99,11 +111,8 @@ const displayFragmentShader = /* glsl */ `
     f += clamp(d, 0.0, 1.0) * uSwell;
     f = clamp(f, 0.0, 1.0);
 
-    vec3 deep = vec3(0.020, 0.086, 0.056);
-    vec3 mid = vec3(0.086, 0.290, 0.180);
-    vec3 bright = vec3(0.30, 0.66, 0.44);
-    vec3 col = mix(deep, mid, smoothstep(0.14, 0.60, f));
-    col = mix(col, bright, smoothstep(0.58, 0.96, f) * 0.9);
+    vec3 col = mix(uDeep, uMid, smoothstep(0.14, 0.60, f));
+    col = mix(col, uBright, smoothstep(0.58, 0.96, f) * clamp(0.9 * uEnergy, 0.0, 1.0));
     col += vec3(0.02, 0.05, 0.03) * smoothstep(0.72, 1.0, length(r));
     col *= 1.0 - 0.34 * pow(distance(uv, vec2(0.5)), 1.5);
     col += (hash(uv * (uTime + 1.0)) - 0.5) * 0.018;
@@ -116,6 +125,18 @@ const AMBIENT_INTERVAL = 0.12
 const AMBIENT_STRENGTH = 0.16
 const IDLE_AFTER_SECONDS = 5
 const READY_FRAME_COUNT = 12
+/** Lenis velocity below this doesn't stir the fluid. */
+const SCROLL_SPLAT_THRESHOLD = 3
+
+function lerpColor(
+  color: THREE.Color,
+  target: [number, number, number],
+  k: number,
+) {
+  color.r += (target[0] - color.r) * k
+  color.g += (target[1] - color.g) * k
+  color.b += (target[2] - color.b) * k
+}
 
 type DebugMode = 0 | 1 | 2
 
@@ -136,6 +157,11 @@ function FluidField({ tier }: { tier: Exclude<FluidTier, 'static'> }) {
   const lastInputTime = useRef(0)
   const idleFrameToggle = useRef(false)
   const ambient = useRef({ last: 0, x: 0.5, y: 0.5 })
+  const sceneSample = useRef<SceneKeyframe>(
+    cloneKeyframe(SECTION_KEYFRAMES.hero),
+  )
+  // Coarse-pointer devices run the 'lowest' tier; halve the scroll stir there.
+  const velocitySplatScale = tier === 'lowest' ? 0.5 : 1
 
   // Initial values only: R3F clones the uniforms prop into the material, so
   // per-frame updates must go through materialRef.current.uniforms, never
@@ -150,6 +176,10 @@ function FluidField({ tier }: { tier: Exclude<FluidTier, 'static'> }) {
       uFlowWarp: { value: 0.0006 },
       uGradWarp: { value: 0.35 },
       uSwell: { value: 0.035 },
+      uDeep: { value: new THREE.Color(0.02, 0.086, 0.056) },
+      uMid: { value: new THREE.Color(0.086, 0.29, 0.18) },
+      uBright: { value: new THREE.Color(0.3, 0.66, 0.44) },
+      uEnergy: { value: 1 },
       uDebug: { value: debugMode },
     }),
     [debugMode],
@@ -202,6 +232,19 @@ function FluidField({ tier }: { tier: Exclude<FluidTier, 'static'> }) {
       amb.y = ny
     }
 
+    // Scroll-velocity splats: the field drags along with the page. Gated on
+    // introDone so they never fight the loader's radial burst.
+    const snap = getScrollSnapshot()
+    if (isIntroDone() && Math.abs(snap.velocity) > SCROLL_SPLAT_THRESHOLD) {
+      lastInputTime.current = t
+      const dir = Math.sign(snap.velocity)
+      const strength =
+        Math.min(Math.abs(snap.velocity), 80) * 0.0005 * velocitySplatScale
+      const sx = 0.5 + 0.3 * Math.sin(t * 0.7)
+      solver.splat(sx, 0.5 - dir * 0.2, 0, dir * strength, 2.6)
+      solver.splat(1 - sx, 0.5 + dir * 0.15, 0, dir * strength * 0.7, 2.1)
+    }
+
     // After 5s without input, step every other frame; ambient keeps drifting.
     const idle = t - lastInputTime.current > IDLE_AFTER_SECONDS
     idleFrameToggle.current = !idleFrameToggle.current
@@ -211,6 +254,20 @@ function FluidField({ tier }: { tier: Exclude<FluidTier, 'static'> }) {
 
     const mat = materialRef.current
     if (mat) {
+      // Scroll scrubs the per-section target; the lerp adds weight.
+      const sample = sampleSceneState(snap.scroll, sceneSample.current)
+      const k = 1 - Math.exp(-6 * delta)
+      lerpColor(mat.uniforms.uDeep.value, sample.deep, k)
+      lerpColor(mat.uniforms.uMid.value, sample.mid, k)
+      lerpColor(mat.uniforms.uBright.value, sample.bright, k)
+      mat.uniforms.uFlowWarp.value +=
+        (sample.flowWarp - mat.uniforms.uFlowWarp.value) * k
+      mat.uniforms.uGradWarp.value +=
+        (sample.gradWarp - mat.uniforms.uGradWarp.value) * k
+      mat.uniforms.uSwell.value +=
+        (sample.swell - mat.uniforms.uSwell.value) * k
+      mat.uniforms.uEnergy.value +=
+        (sample.energy - mat.uniforms.uEnergy.value) * k
       mat.uniforms.uVelocity.value = solver.velocityTexture
       mat.uniforms.uDisturbance.value = solver.disturbanceTexture
       mat.uniforms.uDisturbanceTexel.value.copy(solver.disturbanceTexelSize)
@@ -244,6 +301,7 @@ declare global {
     __mcReadiness?: () => number
     __mcPointer?: () => ReturnType<typeof getPointerSnapshot>
     __mcFluid?: typeof getFluidActions
+    __mcScene?: () => SceneKeyframe
   }
 }
 
@@ -252,6 +310,11 @@ function installDevHooks() {
   window.__mcReadiness = getReadiness
   window.__mcPointer = getPointerSnapshot
   window.__mcFluid = getFluidActions
+  window.__mcScene = () =>
+    sampleSceneState(
+      getScrollSnapshot().scroll,
+      cloneKeyframe(SECTION_KEYFRAMES.hero),
+    )
 }
 
 function probeGL(): { hasColorBufferFloat: boolean; rendererString?: string } {

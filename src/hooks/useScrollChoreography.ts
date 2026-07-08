@@ -1,0 +1,159 @@
+import { useEffect } from 'react'
+import type { RefObject } from 'react'
+import gsap from 'gsap'
+import { SlowMo } from 'gsap/EasePack'
+import { ScrollTrigger } from 'gsap/ScrollTrigger'
+import { measureSections } from '../lib/sceneState'
+
+// Passed as a function — registerPlugin(EasePack) does not reliably register
+// the 'slow(...)' ease string, and GSAP silently falls back to a default
+// ease, which shifts the dwell center off 0.
+const DWELL_EASE = SlowMo.config(0.15, 0.6)
+
+/**
+ * All scroll-driven DOM choreography. ScrollTrigger writes scalar progress
+ * values into CSS custom properties (--p per panel, --g for the project
+ * dwell); styles.css composes them into transforms/opacity. Per-frame values
+ * never touch React.
+ */
+export function useScrollChoreography(rootRef: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const root = rootRef.current
+    if (!root) return
+
+    gsap.registerPlugin(ScrollTrigger)
+
+    // Scene keyframe boundaries track every ScrollTrigger refresh (scroll
+    // release, fonts.ready, resizes) — cheap, and runs even under reduced
+    // motion so the WebGL sampler stays correct if a canvas exists.
+    measureSections()
+    ScrollTrigger.addEventListener('refresh', measureSections)
+
+    const reducedMotion = window.matchMedia(
+      '(prefers-reduced-motion: reduce)',
+    ).matches
+    if (reducedMotion) {
+      return () => {
+        ScrollTrigger.removeEventListener('refresh', measureSections)
+      }
+    }
+
+    const AMP = window.matchMedia('(pointer: coarse)').matches ? 0.5 : 1
+
+    let ctx: gsap.Context | null = null
+
+    const build = () => {
+      ctx = gsap.context(() => {
+        // Backbone: per-panel progress → --p. onRefresh seeds the value
+        // before the first scroll so the calc() windows never flash.
+        for (const panel of gsap.utils.toArray<HTMLElement>('.panel')) {
+          const write = (self: ScrollTrigger) => {
+            panel.style.setProperty('--p', self.progress.toFixed(4))
+          }
+          ScrollTrigger.create({
+            trigger: panel,
+            start: 'top bottom',
+            end: 'bottom top',
+            onUpdate: write,
+            onRefresh: write,
+            onToggle: (self) => panel.classList.toggle('is-live', self.isActive),
+          })
+        }
+
+        // Hero exit: the name dissolves upward from the center out while the
+        // supporting lines fall away first. immediateRender:false everywhere —
+        // the intro timeline owns these elements' initial states.
+        const heroTl = gsap.timeline({
+          scrollTrigger: {
+            trigger: '.panel-hero',
+            start: 'top top',
+            end: 'bottom top',
+            scrub: true,
+            invalidateOnRefresh: true,
+          },
+        })
+        // Coarse pointers animate 2 word wrappers instead of ~10 chars.
+        const nameTargets = AMP < 1 ? '.name-word' : '.landing-name .name-char'
+        heroTl.fromTo(
+          nameTargets,
+          { yPercent: 0, autoAlpha: 1 },
+          {
+            yPercent: -55 * AMP,
+            autoAlpha: 0,
+            ease: 'power2.in',
+            duration: 0.6,
+            stagger: { each: 0.035, from: 'center' },
+            immediateRender: false,
+          },
+          0.1,
+        )
+        heroTl.fromTo(
+          '.landing-eyebrow, .landing-role',
+          { y: 0, autoAlpha: 1 },
+          {
+            y: -18 * AMP,
+            autoAlpha: 0,
+            ease: 'power1.in',
+            duration: 0.4,
+            immediateRender: false,
+          },
+          0,
+        )
+        heroTl.fromTo(
+          '.landing-work',
+          { autoAlpha: 1 },
+          { autoAlpha: 0, duration: 0.25, ease: 'none', immediateRender: false },
+          0,
+        )
+
+        // Project dwell: a plain scrubbed number eased with SlowMo so each
+        // panel rushes in, lingers centered (--g ≈ 0), then rushes out.
+        for (const panel of gsap.utils.toArray<HTMLElement>('.panel-project')) {
+          const dwell = { g: 1 }
+          panel.style.setProperty('--g', '1')
+          gsap.fromTo(
+            dwell,
+            { g: 1 },
+            {
+              g: -1,
+              ease: DWELL_EASE,
+              immediateRender: false,
+              scrollTrigger: {
+                trigger: panel,
+                start: 'top bottom',
+                end: 'bottom top',
+                scrub: 0.6,
+              },
+              onUpdate: () => panel.style.setProperty('--g', dwell.g.toFixed(4)),
+            },
+          )
+        }
+      }, root)
+    }
+
+    build()
+
+    // Width-only debounced rebuild: kills the yPercent px cache and stale
+    // measurements without reacting to mobile toolbar height churn.
+    let lastWidth = window.innerWidth
+    let resizeId = 0
+    const onResize = () => {
+      window.clearTimeout(resizeId)
+      resizeId = window.setTimeout(() => {
+        if (window.innerWidth === lastWidth) return
+        lastWidth = window.innerWidth
+        ctx?.revert()
+        build()
+        ScrollTrigger.refresh()
+      }, 200)
+    }
+    window.addEventListener('resize', onResize)
+
+    return () => {
+      window.removeEventListener('resize', onResize)
+      window.clearTimeout(resizeId)
+      ScrollTrigger.removeEventListener('refresh', measureSections)
+      ctx?.revert()
+    }
+  }, [rootRef])
+}
