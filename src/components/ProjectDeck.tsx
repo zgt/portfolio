@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { getDeckDwell, hasDeckDwell } from '../lib/deckState'
+import { getDeckProgress } from '../lib/deckState'
 import { sampleFluidVelocityAt } from '../lib/fluid/fluidReadback'
 import { getFluidActions } from '../lib/fluidBus'
 import { getMediaEntries } from '../lib/mediaState'
@@ -20,13 +20,21 @@ const POINTER_RADIUS = 0.28
 const REFRACT_STRENGTH = 0.014
 const CHROMA_STRENGTH = 0.35
 
-// Deck choreography (see useScrollChoreography's --g dwell + deckState.ts).
-// Cards stack behind the dwelling (anchor) card and deal off the top as the
-// user scrolls past; units are fractions of the anchor's world width/height
-// except where noted.
+// Deck choreography. Each project carries its own stack of cards anchored to
+// its `.project-media` rect, so the whole stack rides in and out with the
+// section. Card deals are paced by the panel's linear --p progress (see
+// deckState.ts): 0.5 is dwelling centered, and card j deals off over the
+// window [DEAL_START + j*DEAL_SPACING, +DEAL_WIDTH] — one card per scroll
+// beat after center, all gone before the section itself scrolls off.
+// Offsets are fractions of the card's world width/height except the Z pair,
+// which stays small in absolute world units (px→world mapping is exact only
+// at z=0).
+const PLACEHOLDER_CARDS = 2
+const DEAL_START = 0.505
+const DEAL_WIDTH = 0.06
+const DEAL_SPACING = 0.07
 const SLOT_Y = 0.11
 const LIFT = 1.05
-const ENTER_DROP = 0.12
 const SLOT_Z = 0.12
 const DEAL_Z = 0.25
 const BASE_TILT_X = -0.05
@@ -134,9 +142,12 @@ function wrapLines(
 /**
  * A dark forest green "browser-window" placeholder: index, title, a faint
  * rule — evokes an unloaded homepage screenshot without lorem-ipsum noise.
- * Swapped out once (if ever) entry.image loads successfully.
+ * Swapped out once (if ever) the card's image loads successfully.
  */
-function createPlaceholderTexture(entry: MediaEntry): THREE.CanvasTexture {
+function createPlaceholderTexture(
+  entry: MediaEntry,
+  card: number,
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas')
   canvas.width = TEX_WIDTH
   canvas.height = TEX_HEIGHT
@@ -169,9 +180,9 @@ function createPlaceholderTexture(entry: MediaEntry): THREE.CanvasTexture {
   ctx.fillText(String(entry.index + 1).padStart(2, '0'), 44, 140)
 
   ctx.fillStyle = PLACEHOLDER_COLORS.title
-  // Numbered so cards stay tellable apart mid-transition (both faces are
-  // near-black until real screenshots land).
-  const label = `${entry.title} ${entry.index + 1}`
+  // Numbered per stack position so cards stay tellable apart mid-deal (all
+  // faces are near-black until real screenshots land).
+  const label = `${entry.title} ${card + 1}`
   const fontSize = label.length > 16 ? 68 : 88
   ctx.font = `400 ${fontSize}px "Newsreader", Georgia, serif`
   const lineHeight = fontSize * 1.08
@@ -222,17 +233,18 @@ function disposeCard(group: THREE.Group | null, rt: CardRuntime) {
 }
 
 /**
- * Stacked card deck: each project's media plane is a thin box. While a
- * project panel dwells centered (--g ≈ 0, see deckState.ts), its card sits
- * on top of the stack; as it deals away (--g → −1, scrolling past), it lifts
- * and slides off while the next card rises into the stack's front slot.
- * Falls back to flat per-card anchoring (the old MediaPlanes behavior) until
- * the choreography has written its first dwell value.
+ * Per-project stacked card decks. Each project's `.project-media` anchor
+ * carries its own thin-slab stack (one card per screenshot), which rides in
+ * and out with the section. Scrolling past the dwell center deals the cards
+ * off the top one by one — lift, tilt, fade — with the cards behind sliding
+ * forward into the vacated slot, until the stack is empty and the rest of
+ * the section scrolls away. Reduced-motion visitors keep the resting stack
+ * (deck progress stays at the 0.5 default, before every deal window).
  */
 export default function ProjectDeck() {
   const groupRef = useRef<THREE.Group>(null)
-  const runtimes = useRef(new Map<number, CardRuntime>())
-  const tiltRef = useRef({ x: 0, y: 0 })
+  const runtimes = useRef(new Map<string, CardRuntime>())
+  const tilts = useRef(new Map<number, { x: number; y: number }>())
   const geometry = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
 
   useEffect(() => {
@@ -240,6 +252,7 @@ export default function ProjectDeck() {
     return () => {
       for (const rt of runtimes.current.values()) disposeCard(group, rt)
       runtimes.current.clear()
+      tilts.current.clear()
       geometry.dispose()
     }
   }, [geometry])
@@ -249,13 +262,24 @@ export default function ProjectDeck() {
     if (!group) return
 
     const entries = getMediaEntries()
-    const liveIndices = new Set(entries.map((entry) => entry.index))
+    const cardCount = (entry: MediaEntry) =>
+      entry.images?.length || PLACEHOLDER_CARDS
 
-    for (const [index, rt] of runtimes.current) {
-      if (!liveIndices.has(index)) {
-        disposeCard(group, rt)
-        runtimes.current.delete(index)
+    const liveKeys = new Set<string>()
+    for (const entry of entries) {
+      for (let card = 0; card < cardCount(entry); card++) {
+        liveKeys.add(`${entry.index}:${card}`)
       }
+    }
+    for (const [key, rt] of runtimes.current) {
+      if (!liveKeys.has(key)) {
+        disposeCard(group, rt)
+        runtimes.current.delete(key)
+      }
+    }
+    const liveIndices = new Set(entries.map((entry) => entry.index))
+    for (const index of tilts.current.keys()) {
+      if (!liveIndices.has(index)) tilts.current.delete(index)
     }
 
     const { width: cw, height: ch } = state.size
@@ -263,238 +287,174 @@ export default function ProjectDeck() {
 
     const viewport = state.viewport
     const velocityTexture = getFluidActions()?.getVelocityTexture() ?? null
+    const pointer = getPointerSnapshot()
+    const dampK = 1 - Math.exp(-TILT_DAMP_RATE * delta)
+
+    const zOrder: { mesh: THREE.Mesh; z: number }[] = []
 
     for (const entry of entries) {
-      let rt = runtimes.current.get(entry.index)
-      if (!rt) {
-        const placeholder = createPlaceholderTexture(entry)
-        const material = new THREE.ShaderMaterial({
-          vertexShader,
-          fragmentShader,
-          depthTest: false,
-          depthWrite: false,
-          transparent: true,
-          uniforms: {
-            uMap: { value: placeholder },
-            uVelocity: { value: null },
-            uScreenOrigin: { value: new THREE.Vector2() },
-            uScreenScale: { value: new THREE.Vector2(1, 1) },
-            uRefract: { value: REFRACT_STRENGTH },
-            uChroma: { value: CHROMA_STRENGTH },
-            uOpacity: { value: 1 },
-            uShade: { value: 1 },
-          },
-        })
-        const edgeMaterial = new THREE.MeshBasicMaterial({
-          color: EDGE_COLOR,
-          transparent: true,
-          depthTest: false,
-          depthWrite: false,
-          opacity: 1,
-        })
-        // BoxGeometry face group order: [+x, -x, +y, -y, +z, -z]. +z is the
-        // front face (UVs run 0-1 correctly) and carries the refraction
-        // shader; the other five faces share one flat edge material.
-        const mesh = new THREE.Mesh(geometry, [
-          edgeMaterial,
-          edgeMaterial,
-          edgeMaterial,
-          edgeMaterial,
-          material,
-          edgeMaterial,
-        ])
-        mesh.frustumCulled = false
-        mesh.renderOrder = 1
-        group.add(mesh)
-        rt = {
-          mesh,
-          material,
-          edgeMaterial,
-          activeTexture: placeholder,
-          style: getComputedStyle(entry.el),
-          imageUrl: undefined,
-          loadingImage: false,
-          disposed: false,
+      const rect = entry.el.getBoundingClientRect()
+      if (rect.width === 0 || rect.height === 0) continue
+
+      const centerXpx = rect.left + rect.width / 2
+      const centerYpx = rect.top + rect.height / 2
+      const anchorX = (centerXpx / cw - 0.5) * viewport.width
+      const anchorY = -(centerYpx / ch - 0.5) * viewport.height
+      const worldW = (rect.width / cw) * viewport.width
+      const worldH = (rect.height / ch) * viewport.height
+
+      const originU = rect.left / cw
+      const originV = 1 - (rect.top + rect.height) / ch
+      const scaleU = rect.width / cw
+      const scaleV = rect.height / ch
+
+      // Damped fluid/pointer tilt, sampled at this deck's rect center and
+      // shared by all of its cards.
+      const centerU = originU + scaleU / 2
+      const centerV = originV + scaleV / 2
+      const flow = sampleFluidVelocityAt(centerU, centerV)
+      const dx = pointer.x - centerU
+      const dy = pointer.y - centerV
+      const dist = Math.hypot(dx, dy)
+      const proximity = pointer.active
+        ? Math.max(0, 1 - dist / POINTER_RADIUS)
+        : 0
+      const targetTiltX = THREE.MathUtils.clamp(
+        flow.y * VELOCITY_TILT_GAIN + dy * proximity * POINTER_TILT_GAIN,
+        -TILT_CLAMP,
+        TILT_CLAMP,
+      )
+      const targetTiltY = THREE.MathUtils.clamp(
+        -flow.x * VELOCITY_TILT_GAIN - dx * proximity * POINTER_TILT_GAIN,
+        -TILT_CLAMP,
+        TILT_CLAMP,
+      )
+      let tilt = tilts.current.get(entry.index)
+      if (!tilt) {
+        tilt = { x: 0, y: 0 }
+        tilts.current.set(entry.index, tilt)
+      }
+      tilt.x += (targetTiltX - tilt.x) * dampK
+      tilt.y += (targetTiltY - tilt.y) * dampK
+
+      const p = getDeckProgress(entry.index)
+
+      let slot = 0
+      for (let card = 0; card < cardCount(entry); card++) {
+        const key = `${entry.index}:${card}`
+        let rt = runtimes.current.get(key)
+        if (!rt) {
+          const placeholder = createPlaceholderTexture(entry, card)
+          const material = new THREE.ShaderMaterial({
+            vertexShader,
+            fragmentShader,
+            depthTest: false,
+            depthWrite: false,
+            transparent: true,
+            uniforms: {
+              uMap: { value: placeholder },
+              uVelocity: { value: null },
+              uScreenOrigin: { value: new THREE.Vector2() },
+              uScreenScale: { value: new THREE.Vector2(1, 1) },
+              uRefract: { value: REFRACT_STRENGTH },
+              uChroma: { value: CHROMA_STRENGTH },
+              uOpacity: { value: 1 },
+              uShade: { value: 1 },
+            },
+          })
+          const edgeMaterial = new THREE.MeshBasicMaterial({
+            color: EDGE_COLOR,
+            transparent: true,
+            depthTest: false,
+            depthWrite: false,
+            opacity: 1,
+          })
+          // BoxGeometry face group order: [+x, -x, +y, -y, +z, -z]. +z is
+          // the front face (UVs run 0-1 correctly) and carries the
+          // refraction shader; the other five faces share one flat edge
+          // material.
+          const mesh = new THREE.Mesh(geometry, [
+            edgeMaterial,
+            edgeMaterial,
+            edgeMaterial,
+            edgeMaterial,
+            material,
+            edgeMaterial,
+          ])
+          mesh.frustumCulled = false
+          mesh.renderOrder = 1
+          group.add(mesh)
+          rt = {
+            mesh,
+            material,
+            edgeMaterial,
+            activeTexture: placeholder,
+            style: getComputedStyle(entry.el),
+            imageUrl: undefined,
+            loadingImage: false,
+            disposed: false,
+          }
+          runtimes.current.set(key, rt)
         }
-        runtimes.current.set(entry.index, rt)
-      }
 
-      if (entry.image && entry.image !== rt.imageUrl && !rt.loadingImage) {
-        rt.imageUrl = entry.image
-        rt.loadingImage = true
-        const target = rt
-        loadImageTexture(
-          entry.image,
-          (texture) => {
-            // The card may have been disposed while the load was in flight.
-            if (target.disposed) {
-              texture.dispose()
-              return
-            }
-            target.material.uniforms.uMap.value = texture
-            target.activeTexture.dispose()
-            target.activeTexture = texture
-            target.loadingImage = false
-          },
-          () => {
-            target.loadingImage = false
-          },
+        const image = entry.images?.[card]
+        if (image && image !== rt.imageUrl && !rt.loadingImage) {
+          rt.imageUrl = image
+          rt.loadingImage = true
+          const target = rt
+          loadImageTexture(
+            image,
+            (texture) => {
+              // The card may have been disposed while the load was in flight.
+              if (target.disposed) {
+                texture.dispose()
+                return
+              }
+              target.material.uniforms.uMap.value = texture
+              target.activeTexture.dispose()
+              target.activeTexture = texture
+              target.loadingImage = false
+            },
+            () => {
+              target.loadingImage = false
+            },
+          )
+        }
+
+        const deal = clamp01(
+          (p - (DEAL_START + card * DEAL_SPACING)) / DEAL_WIDTH,
         )
-      }
-    }
 
-    if (!hasDeckDwell()) {
-      // Reduced motion / pre-choreography: no --g has been written yet, so
-      // fall back to flat per-card anchoring at each card's own rect.
-      for (const entry of entries) {
-        const rt = runtimes.current.get(entry.index)
-        if (!rt) continue
-        const rect = entry.el.getBoundingClientRect()
-        if (rect.width === 0 || rect.height === 0) continue
+        const y = anchorY + slot * SLOT_Y * worldH + deal * LIFT * worldH
+        const z = slot * -SLOT_Z + deal * DEAL_Z
+        const s = 1 - slot * SLOT_SCALE
+        const opacity =
+          (parseFloat(rt.style.opacity) || 0) *
+          (1 - smoothstep(0.15, 0.85, deal))
+        const uShade = 1 - Math.min(slot, 2) * SLOT_SHADE
 
-        const centerXpx = rect.left + rect.width / 2
-        const centerYpx = rect.top + rect.height / 2
-        const worldX = (centerXpx / cw - 0.5) * viewport.width
-        const worldY = -(centerYpx / ch - 0.5) * viewport.height
-        const worldW = (rect.width / cw) * viewport.width
-        const worldH = (rect.height / ch) * viewport.height
+        rt.mesh.position.set(anchorX, y, z)
+        rt.mesh.rotation.set(
+          BASE_TILT_X + deal * DEAL_TILT + tilt.x,
+          BASE_TILT_Y + tilt.y,
+          deal * DEAL_ROLL,
+        )
+        rt.mesh.scale.set(worldW * s, worldH * s, worldW * DEPTH_RATIO)
 
-        rt.mesh.position.set(worldX, worldY, 0)
-        rt.mesh.rotation.set(0, 0, 0)
-        rt.mesh.scale.set(worldW, worldH, worldW * DEPTH_RATIO)
-        rt.mesh.renderOrder = 1
-
-        const originU = rect.left / cw
-        const originV = 1 - (rect.top + rect.height) / ch
-        const scaleU = rect.width / cw
-        const scaleV = rect.height / ch
         rt.material.uniforms.uScreenOrigin.value.set(originU, originV)
         rt.material.uniforms.uScreenScale.value.set(scaleU, scaleV)
         rt.material.uniforms.uVelocity.value = velocityTexture
-        const opacity = parseFloat(rt.style.opacity) || 0
         rt.material.uniforms.uOpacity.value = opacity
-        rt.material.uniforms.uShade.value = 1
+        rt.material.uniforms.uShade.value = uShade
         rt.edgeMaterial.opacity = opacity
+
+        zOrder.push({ mesh: rt.mesh, z })
+        slot += 1 - deal
       }
-      return
-    }
-
-    // Deck mode: the anchor is whichever card is closest to dwell center
-    // (|g| smallest); every card's base size/position derives from its rect.
-    let anchorEntry = entries[0]
-    let anchorAbsG = Infinity
-    const deals: number[] = []
-    for (const entry of entries) {
-      const g = getDeckDwell(entry.index)
-      const deal = clamp01(-g)
-      deals.push(deal)
-      if (Math.abs(g) < anchorAbsG) {
-        anchorAbsG = Math.abs(g)
-        anchorEntry = entry
-      }
-    }
-
-    const anchorRect = anchorEntry.el.getBoundingClientRect()
-    if (anchorRect.width === 0 || anchorRect.height === 0) return
-
-    // The anchor's sticky container travels a full viewport during the panel
-    // handoff (released outgoing / not-yet-pinned incoming), and the min-|g|
-    // switch would snap the deck between the two rects. Subtracting the
-    // sticky's top yields the media's constant dwell position, so cards deal
-    // in place instead of chasing a moving rect.
-    const stickyTop =
-      anchorEntry.el.closest('.panel-sticky')?.getBoundingClientRect().top ?? 0
-    const anchorTopPx = anchorRect.top - stickyTop
-    const anchorCenterXpx = anchorRect.left + anchorRect.width / 2
-    const anchorCenterYpx = anchorTopPx + anchorRect.height / 2
-    const anchorX = (anchorCenterXpx / cw - 0.5) * viewport.width
-    const anchorY = -(anchorCenterYpx / ch - 0.5) * viewport.height
-    const worldW = (anchorRect.width / cw) * viewport.width
-    const worldH = (anchorRect.height / ch) * viewport.height
-
-    const originU = anchorRect.left / cw
-    const originV = 1 - (anchorTopPx + anchorRect.height) / ch
-    const scaleU = anchorRect.width / cw
-    const scaleV = anchorRect.height / ch
-
-    let deckOpacity = 0
-    for (const entry of entries) {
-      const rt = runtimes.current.get(entry.index)
-      if (!rt) continue
-      deckOpacity = Math.max(deckOpacity, parseFloat(rt.style.opacity) || 0)
-    }
-
-    const enter = clamp01(getDeckDwell(0))
-
-    // Shared damped fluid/pointer tilt, sampled once at the anchor rect
-    // center and applied on top of every card's base rotation.
-    const centerU = originU + scaleU / 2
-    const centerV = originV + scaleV / 2
-    const flow = sampleFluidVelocityAt(centerU, centerV)
-    const pointer = getPointerSnapshot()
-    const dx = pointer.x - centerU
-    const dy = pointer.y - centerV
-    const dist = Math.hypot(dx, dy)
-    const proximity = pointer.active
-      ? Math.max(0, 1 - dist / POINTER_RADIUS)
-      : 0
-
-    const targetTiltX = THREE.MathUtils.clamp(
-      flow.y * VELOCITY_TILT_GAIN + dy * proximity * POINTER_TILT_GAIN,
-      -TILT_CLAMP,
-      TILT_CLAMP,
-    )
-    const targetTiltY = THREE.MathUtils.clamp(
-      -flow.x * VELOCITY_TILT_GAIN - dx * proximity * POINTER_TILT_GAIN,
-      -TILT_CLAMP,
-      TILT_CLAMP,
-    )
-    const dampK = 1 - Math.exp(-TILT_DAMP_RATE * delta)
-    const tilt = tiltRef.current
-    tilt.x += (targetTiltX - tilt.x) * dampK
-    tilt.y += (targetTiltY - tilt.y) * dampK
-
-    let slot = 0
-    const zOrder: { mesh: THREE.Mesh; z: number }[] = []
-    for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i]
-      const rt = runtimes.current.get(entry.index)
-      if (!rt) continue
-      const deal = deals[i]
-
-      const x = anchorX
-      const y =
-        anchorY +
-        slot * SLOT_Y * worldH +
-        deal * LIFT * worldH -
-        enter * ENTER_DROP * worldH
-      const z = slot * -SLOT_Z + deal * DEAL_Z
-      const rotX = BASE_TILT_X + deal * DEAL_TILT + tilt.x
-      const rotY = BASE_TILT_Y + tilt.y
-      const rotZ = deal * DEAL_ROLL
-      const s = 1 - slot * SLOT_SCALE
-      // Fade completes well before |g| saturates so the dealt card is gone
-      // while the incoming panel is still settling into its dwell.
-      const opacity = deckOpacity * (1 - smoothstep(0.1, 0.65, deal))
-      const uShade = 1 - Math.min(slot, 2) * SLOT_SHADE
-
-      rt.mesh.position.set(x, y, z)
-      rt.mesh.rotation.set(rotX, rotY, rotZ)
-      rt.mesh.scale.set(worldW * s, worldH * s, worldW * DEPTH_RATIO)
-
-      rt.material.uniforms.uScreenOrigin.value.set(originU, originV)
-      rt.material.uniforms.uScreenScale.value.set(scaleU, scaleV)
-      rt.material.uniforms.uVelocity.value = velocityTexture
-      rt.material.uniforms.uOpacity.value = opacity
-      rt.material.uniforms.uShade.value = uShade
-      rt.edgeMaterial.opacity = opacity
-
-      zOrder.push({ mesh: rt.mesh, z })
-      slot += 1 - deal
     }
 
     // Painter's sort: paint order = renderOrder since depth test is off
-    // everywhere. Keep the whole deck under FluidTextPlanes' renderOrder 2.
+    // everywhere. Keep every deck under FluidTextPlanes' renderOrder 2.
     zOrder.sort((a, b) => a.z - b.z)
     zOrder.forEach((item, rank) => {
       item.mesh.renderOrder = 1 + rank * 0.01

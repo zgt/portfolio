@@ -25,16 +25,17 @@ const projects: ProjectEntry[] = [
     meta: 'Next.js / Supabase / Better Auth',
     desc: 'Commission platform for a one-person clothing studio — measurements, order tracking, and an admin workflow that stays out of the way.',
     href: '#',
-    // Drop a homepage screenshot into public/images and point this at it,
-    // e.g. image: '/images/calayo-clothing.png' — MediaPlanes falls back to
-    // a procedural placeholder while this is unset.
+    // Drop homepage screenshots into public/images and list them here,
+    // front-of-stack first, e.g. images: ['/images/calayo-1.png',
+    // '/images/calayo-2.png'] — ProjectDeck renders two procedural
+    // placeholder cards while this is unset.
   },
   {
     title: 'Tokilist',
     meta: 'Next.js / Expo / tRPC / Drizzle',
     desc: 'A cross-platform anime watchlist that keeps web and mobile in sync — one shared API, realtime lists, zero duplicate state.',
     href: '#',
-    // e.g. image: '/images/tokilist.png'
+    // e.g. images: ['/images/tokilist-1.png', '/images/tokilist-2.png']
   },
 ]
 

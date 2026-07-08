@@ -7,7 +7,8 @@ export type ProjectEntry = {
   meta: string
   desc: string
   href: string
-  image?: string
+  /** Homepage screenshots, front-of-stack first. */
+  images?: string[]
 }
 
 export default function ProjectPanel({
@@ -23,9 +24,9 @@ export default function ProjectPanel({
   useEffect(() => {
     const el = mediaRef.current
     if (!el) return
-    registerMedia({ index, el, title: project.title, image: project.image })
+    registerMedia({ index, el, title: project.title, images: project.images })
     return () => unregisterMedia(index)
-  }, [index, project.title, project.image])
+  }, [index, project.title, project.images])
 
   useEffect(() => {
     const el = titleRef.current

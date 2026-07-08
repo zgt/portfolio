@@ -1,6 +1,6 @@
 /**
- * Registry of per-project media DOM elements that the WebGL media planes
- * track (MediaPlanes.tsx). React-free module singleton, mirroring
+ * Registry of per-project media DOM elements that the WebGL card decks
+ * track (ProjectDeck.tsx). React-free module singleton, mirroring
  * sceneState's register pattern: ProjectPanel registers its `.project-media`
  * element on mount and unregisters on unmount.
  *
@@ -10,7 +10,7 @@
  * `position: sticky`, which pins them near a constant viewport position for
  * most of a project panel's scroll range. A cached document-space offset
  * minus live scroll would drift by up to the panel's whole handoff window
- * once a section is pinned. MediaPlanes instead reads
+ * once a section is pinned. ProjectDeck instead reads
  * `getBoundingClientRect()` directly off the handful of registered elements
  * each frame — cheap at this count (one per project), always exactly right,
  * and it automatically picks up the CSS --p/--g dwell transform for free.
@@ -20,7 +20,8 @@ export type MediaEntry = {
   index: number
   el: HTMLElement
   title: string
-  image?: string
+  /** Homepage screenshots, front-of-stack first (ProjectDeck card faces). */
+  images?: string[]
 }
 
 const entries = new Map<number, MediaEntry>()
