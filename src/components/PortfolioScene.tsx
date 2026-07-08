@@ -3,6 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { FluidSolver } from '../lib/fluid/FluidSolver'
 import {
+  disposeFluidReadback,
+  initFluidReadback,
+  stepFluidReadback,
+} from '../lib/fluid/fluidReadback'
+import {
   TIER_CONFIG,
   detectQualityTier,
   type FluidTier,
@@ -19,6 +24,8 @@ import {
 import type { SceneKeyframe } from '../lib/sceneState'
 import { getScrollSnapshot } from '../lib/scrollState'
 import { usePointerInput } from '../hooks/usePointerInput'
+import FluidTextPlanes from './FluidTextPlanes'
+import MediaPlanes from './MediaPlanes'
 
 const displayVertexShader = /* glsl */ `
   void main() {
@@ -188,8 +195,10 @@ function FluidField({ tier }: { tier: Exclude<FluidTier, 'static'> }) {
   useEffect(() => {
     const solver = new FluidSolver(gl, TIER_CONFIG[tier])
     solverRef.current = solver
+    initFluidReadback(gl)
     registerFluidActions({
       splat: (x, y, dx, dy, radiusScale) => solver.splat(x, y, dx, dy, radiusScale),
+      getVelocityTexture: () => solverRef.current?.velocityTexture ?? null,
     })
     reportReadiness('gl', 0.7)
     solver.warmup()
@@ -197,6 +206,7 @@ function FluidField({ tier }: { tier: Exclude<FluidTier, 'static'> }) {
 
     return () => {
       registerFluidActions(null)
+      disposeFluidReadback()
       solver.dispose()
       solverRef.current = null
     }
@@ -251,6 +261,7 @@ function FluidField({ tier }: { tier: Exclude<FluidTier, 'static'> }) {
     if (!idle || idleFrameToggle.current) {
       solver.step(delta)
     }
+    stepFluidReadback(solver.velocityTexture)
 
     const mat = materialRef.current
     if (mat) {
@@ -373,6 +384,16 @@ export default function PortfolioScene() {
     }
   }, [tier])
 
+  // Lets CSS hide DOM stand-ins (e.g. .project-media's fallback surface)
+  // whose visuals are taken over by WebGL when the canvas is live.
+  useEffect(() => {
+    const active = tier !== null && tier !== 'static'
+    if (active) document.documentElement.dataset.webgl = 'active'
+    return () => {
+      delete document.documentElement.dataset.webgl
+    }
+  }, [tier])
+
   return (
     <div className="webgl-stage" aria-hidden="true">
       {tier !== null && tier !== 'static' && (
@@ -386,6 +407,8 @@ export default function PortfolioScene() {
           onCreated={() => reportReadiness('gl', 0.4)}
         >
           <FluidField tier={tier} />
+          <MediaPlanes />
+          <FluidTextPlanes />
         </Canvas>
       )}
     </div>

@@ -39,15 +39,11 @@ export default function Header() {
           >
             Home
           </Link>
-          <Link
-            to="/about"
-            className="nav-link"
-            activeProps={{ className: 'nav-link is-active' }}
-          >
+          <a href="/#about" className="nav-link">
             About
-          </Link>
+          </a>
           <a
-            href="/#work"
+            href="/#project-0"
             className="nav-link"
           >
             Work

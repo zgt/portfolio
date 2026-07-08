@@ -1,5 +1,6 @@
 import {
   HeadContent,
+  Link,
   Scripts,
   createRootRoute,
   useRouterState,
@@ -33,7 +34,20 @@ export const Route = createRootRoute({
     ],
   }),
   shellComponent: RootDocument,
+  notFoundComponent: NotFound,
 })
+
+function NotFound() {
+  return (
+    <main className="not-found">
+      <p className="not-found-code">404 — Page not found</p>
+      <h1 className="not-found-title">Nothing grows here.</h1>
+      <Link to="/" className="not-found-link">
+        Back to the homepage
+      </Link>
+    </main>
+  )
+}
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   // The landing route ships its own nav and work footer per the design.

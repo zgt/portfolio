@@ -15,6 +15,7 @@ import { getFluidActions } from '../lib/fluidBus'
 import { getLenis } from '../lib/lenisBus'
 import { getReadiness, reportReadiness } from '../lib/loadProgress'
 import { setIntroDone } from '../lib/sceneState'
+import { registerFluidText, unregisterFluidText } from '../lib/textState'
 
 export const Route = createFileRoute('/')({ component: Home })
 
@@ -24,12 +25,16 @@ const projects: ProjectEntry[] = [
     meta: 'Next.js / Supabase / Better Auth',
     desc: 'Commission platform for a one-person clothing studio — measurements, order tracking, and an admin workflow that stays out of the way.',
     href: '#',
+    // Drop a homepage screenshot into public/images and point this at it,
+    // e.g. image: '/images/calayo-clothing.png' — MediaPlanes falls back to
+    // a procedural placeholder while this is unset.
   },
   {
     title: 'Tokilist',
     meta: 'Next.js / Expo / tRPC / Drizzle',
     desc: 'A cross-platform anime watchlist that keeps web and mobile in sync — one shared API, realtime lists, zero duplicate state.',
     href: '#',
+    // e.g. image: '/images/tokilist.png'
   },
 ]
 
@@ -75,11 +80,20 @@ function reportAssetProgress() {
 
 function Home() {
   useLenisScroll()
+  const navigate = Route.useNavigate()
   const rootRef = useRef<HTMLElement>(null)
   useScrollChoreography(rootRef)
   const countRef = useRef<HTMLSpanElement>(null)
   const barRef = useRef<HTMLSpanElement>(null)
   const replayRef = useRef<(() => void) | null>(null)
+  const nameRef = useRef<HTMLHeadingElement>(null)
+
+  useEffect(() => {
+    const el = nameRef.current
+    if (!el) return
+    registerFluidText({ id: 'hero-name', el, deferUntilIntro: true })
+    return () => unregisterFluidText('hero-name')
+  }, [])
 
   useEffect(() => {
     const html = document.documentElement
@@ -118,7 +132,23 @@ function Home() {
         getLenis()?.start()
         setIntroDone(true)
         // Releasing overflow changes layout metrics this same frame.
-        requestAnimationFrame(() => ScrollTrigger.refresh())
+        requestAnimationFrame(() => {
+          ScrollTrigger.refresh()
+          // Honor a deep-link hash (e.g. Header's /#about from the 404 page):
+          // the intro forces scroll to 0, so the native anchor jump is lost.
+          const hash = window.location.hash
+          if (hash && document.getElementById(hash.slice(1))) {
+            const lenis = getLenis()
+            // Lenis measured while the intro had the page overflow-locked;
+            // re-measure or scrollTo clamps against a stale limit.
+            lenis?.resize()
+            lenis?.scrollTo(hash, { immediate: true })
+            // Consume the hash so the replay intro doesn't re-jump here.
+            // Must go through the router: raw history.replaceState fires its
+            // scroll restoration, which stomps the jump with scrollTo(0).
+            navigate({ to: '/', replace: true, resetScroll: false })
+          }
+        })
       }
 
       const finishInstantly = () => {
@@ -442,6 +472,9 @@ function Home() {
       document
         .querySelector('.landing-name')
         ?.classList.remove('name-revealed')
+      // A remount replays the intro; stale intro-done state would let the
+      // hero's WebGL text twin activate mid-FLIP.
+      setIntroDone(false)
     }
   }, [])
 
@@ -467,7 +500,9 @@ function Home() {
           <a href="#project-0" onClick={scrollToAnchor('#project-0')}>
             Work
           </a>
-          <Link to="/about">About</Link>
+          <a href="#about" onClick={scrollToAnchor('#about')}>
+            About
+          </a>
           <a href="#contact" onClick={scrollToAnchor('#contact')}>
             Contact
           </a>
@@ -478,7 +513,7 @@ function Home() {
         <div className="panel-sticky">
           <section className="landing-main">
             <p className="landing-eyebrow">Portfolio</p>
-            <h1 className="landing-name" aria-label={NAME}>
+            <h1 className="landing-name" aria-label={NAME} ref={nameRef}>
               {NAME.split(' ').map((word) => (
                 <span className="name-word" aria-hidden="true" key={word}>
                   <span className="name-char" data-morph={word[0].toLowerCase()}>
