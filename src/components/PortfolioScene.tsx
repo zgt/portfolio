@@ -25,7 +25,7 @@ import type { SceneKeyframe } from '../lib/sceneState'
 import { getScrollSnapshot } from '../lib/scrollState'
 import { usePointerInput } from '../hooks/usePointerInput'
 import FluidTextPlanes from './FluidTextPlanes'
-import MediaPlanes from './MediaPlanes'
+import ProjectDeck from './ProjectDeck'
 
 const displayVertexShader = /* glsl */ `
   void main() {
@@ -407,7 +407,7 @@ export default function PortfolioScene() {
           onCreated={() => reportReadiness('gl', 0.4)}
         >
           <FluidField tier={tier} />
-          <MediaPlanes />
+          <ProjectDeck />
           <FluidTextPlanes />
         </Canvas>
       )}

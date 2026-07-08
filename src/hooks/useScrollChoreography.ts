@@ -4,6 +4,7 @@ import gsap from "gsap";
 import { SlowMo } from "gsap/EasePack";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { measureSections } from "../lib/sceneState";
+import { resetDeckDwell, setDeckDwell } from "../lib/deckState";
 
 // Passed as a function — registerPlugin(EasePack) does not reliably register
 // the 'slow(...)' ease string, and GSAP silently falls back to a default
@@ -115,8 +116,10 @@ export function useScrollChoreography(rootRef: RefObject<HTMLElement | null>) {
         // Project dwell: a plain scrubbed number eased with SlowMo so each
         // panel rushes in, lingers centered (--g ≈ 0), then rushes out.
         for (const panel of gsap.utils.toArray<HTMLElement>(".panel-project")) {
+          const index = Number(panel.dataset.section?.replace("project-", ""));
           const dwell = { g: 1 };
           panel.style.setProperty("--g", "1");
+          setDeckDwell(index, 1);
           gsap.fromTo(
             dwell,
             { g: 1 },
@@ -130,8 +133,10 @@ export function useScrollChoreography(rootRef: RefObject<HTMLElement | null>) {
                 end: "bottom top",
                 scrub: 0.6,
               },
-              onUpdate: () =>
-                panel.style.setProperty("--g", dwell.g.toFixed(4)),
+              onUpdate: () => {
+                panel.style.setProperty("--g", dwell.g.toFixed(4));
+                setDeckDwell(index, dwell.g);
+              },
             },
           );
         }
@@ -160,6 +165,7 @@ export function useScrollChoreography(rootRef: RefObject<HTMLElement | null>) {
       window.removeEventListener("resize", onResize);
       window.clearTimeout(resizeId);
       ScrollTrigger.removeEventListener("refresh", measureSections);
+      resetDeckDwell();
       ctx?.revert();
     };
   }, [rootRef]);

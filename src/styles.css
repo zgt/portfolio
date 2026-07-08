@@ -547,6 +547,7 @@ button {
 :root[data-webgl='active'] .project-media {
   border-color: transparent;
   background: transparent;
+  transform: translate3d(0, -50%, 0);
 }
 
 :root[data-webgl='active'] .project-media::before {
