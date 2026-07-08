@@ -305,6 +305,7 @@ button {
   font-weight: 400;
   letter-spacing: -0.01em;
   line-height: 0.98;
+  font-variation-settings: 'opsz' 72;
 }
 
 .name-word {
@@ -321,7 +322,20 @@ button {
 
 .name-char {
   display: inline-block;
-  transform: translateY(115%);
+}
+
+/* Clips the sliding rest-of-word so it emerges from behind the capital. */
+.name-rest {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  padding-bottom: 0.12em;
+  margin-bottom: -0.12em;
+}
+
+.name-rest-track {
+  display: inline-block;
+  transform: translateX(-101%);
   will-change: transform;
 }
 
@@ -397,9 +411,15 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--paper);
-  clip-path: polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%);
-  will-change: clip-path;
+  /* The reveal grows --loader-r: a transparent circle expanding from the
+     center. A background gradient (unlike clip-path/mask) never clips the
+     traveling M/C children. */
+  --loader-r: 0px;
+  background: radial-gradient(
+    circle at 50% 50%,
+    transparent max(0px, calc(var(--loader-r) - 1.5px)),
+    var(--paper) var(--loader-r)
+  );
   touch-action: none;
 }
 
@@ -418,6 +438,9 @@ button {
   font-size: clamp(5.5rem, 11vw, 8.125rem);
   letter-spacing: 0.02em;
   line-height: 1;
+  /* Pinned so the traveling letters match the h1 glyph outlines exactly —
+     Newsreader's variable opsz axis reshapes glyphs below 72px otherwise. */
+  font-variation-settings: 'opsz' 72;
 }
 
 .loader-mask {
@@ -428,6 +451,7 @@ button {
 .loader-mask span {
   display: inline-block;
   transform: translateY(110%);
+  will-change: transform;
 }
 
 .loader-count {
@@ -503,12 +527,10 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .landing-loader {
-    will-change: auto;
-  }
-
-  .loader-mask span {
+  .loader-mask span,
+  .name-rest-track {
     transform: none;
+    will-change: auto;
   }
 
   a,

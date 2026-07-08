@@ -78,12 +78,13 @@ function Home() {
     let pollId = 0
 
     const ctx = gsap.context(() => {
-      // Content starts hidden; the curtain reveal brings it in.
+      // Content starts hidden; the reveal brings it in. Explicit x/y:0 pairs
+      // with percent transforms — GSAP renders percents as resolved px, and a
+      // StrictMode remount re-parses that as pixel x/y, which a percent-only
+      // tween would then never clear.
       gsap.set(ENTRANCE_TARGETS, { y: 26, autoAlpha: 0 })
-      // Explicit y:0 — GSAP renders yPercent as resolved px, and a StrictMode
-      // remount re-parses that as pixel y, which a yPercent-only tween would
-      // then never clear (chars stuck offscreen).
-      gsap.set('.name-char', { yPercent: 115, y: 0 })
+      gsap.set('[data-morph]', { autoAlpha: 0 })
+      gsap.set('.name-rest-track', { xPercent: -101, x: 0 })
       gsap.set('.landing-replay', { autoAlpha: 0 })
 
       const releaseScroll = () => {
@@ -93,7 +94,8 @@ function Home() {
       const finishInstantly = () => {
         gsap.set('.landing-loader', { autoAlpha: 0, display: 'none' })
         gsap.set(ENTRANCE_TARGETS, { y: 0, autoAlpha: 1 })
-        gsap.set('.name-char', { yPercent: 0 })
+        gsap.set('[data-morph]', { autoAlpha: 1 })
+        gsap.set('.name-rest-track', { xPercent: 0, x: 0 })
         gsap.set('.landing-replay', { autoAlpha: 1 })
         if (countRef.current) countRef.current.textContent = '100'
         releaseScroll()
@@ -101,19 +103,56 @@ function Home() {
       }
 
       /**
-       * The exit choreography. The clip-path curtain and a scripted splat
-       * sweep run with the same duration and ease so the wipe and the fluid's
-       * first motion read as a single gesture.
+       * The exit choreography: a transparent circle expands from the center
+       * of the curtain while the loader's M and C travel (FLIP) into their
+       * places in the headline, both synced to a radial splat burst in the
+       * fluid. Once the capitals land, the rest of each word slides out
+       * from behind them.
        */
       const buildReveal = (fast: boolean) => {
         revealStarted = true
         sessionStorage.setItem(INTRO_SEEN_KEY, '1')
-        const sweepDuration = fast ? 0.9 : 1.8
+        const burstDuration = fast ? 1.0 : 1.6
+        const travelDuration = fast ? 0.85 : 1.3
         const staggerScale = fast ? 0.5 : 1
 
-        const sweep = { t: 0 }
-        let prevX = -0.1
-        let prevY = 0.55
+        // FLIP measurement: loader letters -> headline capitals. Centers are
+        // corrected for trailing letter-spacing (included in the rect but not
+        // part of the glyph); scale comes from font sizes, not rect heights,
+        // because the two line-heights differ.
+        const root = rootRef.current ?? document.body
+        const glyphCenter = (el: HTMLElement) => {
+          const rect = el.getBoundingClientRect()
+          const tracking = parseFloat(getComputedStyle(el).letterSpacing) || 0
+          return {
+            x: rect.left + (rect.width - tracking) / 2,
+            y: rect.top + rect.height / 2,
+          }
+        }
+        const morphs = ['m', 'c'].flatMap((key) => {
+          const traveler = root.querySelector<HTMLElement>(
+            `[data-traveler="${key}"]`,
+          )
+          const target = root.querySelector<HTMLElement>(
+            `[data-morph="${key}"]`,
+          )
+          if (!traveler || !target) return []
+          const from = glyphCenter(traveler)
+          const to = glyphCenter(target)
+          return [
+            {
+              traveler,
+              dx: to.x - from.x,
+              dy: to.y - from.y,
+              scale:
+                parseFloat(getComputedStyle(target).fontSize) /
+                parseFloat(getComputedStyle(traveler).fontSize),
+            },
+          ]
+        })
+
+        const circleRadius =
+          Math.hypot(window.innerWidth, window.innerHeight) / 2 + 4
 
         const tl = gsap.timeline()
 
@@ -126,61 +165,116 @@ function Home() {
         })
         tl.to(barRef.current, { scaleX: 1, duration: 0.2, ease: 'power2.out' }, 0)
 
+        // Only the readouts leave; the mark stays put — it's about to travel.
+        // Never transform .loader-center itself: that would shift the
+        // travelers' measured start positions mid-flight.
         tl.to(
-          '.loader-center',
-          { y: -40, autoAlpha: 0, duration: 0.85, ease: 'power4.inOut' },
+          '.loader-count, .loader-bar, .loader-caption',
+          { y: -24, autoAlpha: 0, duration: 0.6, ease: 'power3.inOut' },
           0.2,
         )
 
-        tl.addLabel('sweep', fast ? 0.3 : 0.45)
+        tl.addLabel('burst', fast ? 0.3 : 0.45)
+        tl.set('.landing-loader', { pointerEvents: 'none' }, 'burst')
+        // Free the letters from their intro-rise masks so they can travel.
+        tl.set('.loader-mask', { overflow: 'visible' }, 'burst')
+        tl.set('[data-traveler]', { x: 0, y: 0 }, 'burst')
+
+        // The hole expands from the center to past the viewport corners.
         tl.to(
           '.landing-loader',
           {
-            clipPath: 'polygon(115% 0%, 115% 0%, 115% 100%, 100% 100%)',
-            duration: sweepDuration,
+            '--loader-r': `${circleRadius}px`,
+            duration: burstDuration,
             ease: 'power3.inOut',
           },
-          'sweep',
+          'burst',
         )
+
+        // Radial splat burst riding the circle's edge — same duration and
+        // ease so the reveal and the fluid's first motion are one gesture.
+        const burst = { r: 0 }
+        let prevRadius = 0
+        let burstTick = 0
         tl.to(
-          sweep,
+          burst,
           {
-            t: 1,
-            duration: sweepDuration,
+            r: 1,
+            duration: burstDuration,
             ease: 'power3.inOut',
             onUpdate() {
-              const x = -0.1 + 1.25 * sweep.t
-              const y = 0.55 + 0.18 * Math.sin(sweep.t * Math.PI)
-              const dx = x - prevX
-              const dy = y - prevY
-              prevX = x
-              prevY = y
-              getFluidActions()?.splat(x, y, dx * 0.55, dy * 0.55, 1.6)
+              const fluid = getFluidActions()
+              if (!fluid) return
+              const width = window.innerWidth
+              const height = window.innerHeight
+              const radius = burst.r * circleRadius
+              const dR = radius - prevRadius
+              prevRadius = radius
+              burstTick += 1
+              for (let i = 0; i < 5; i++) {
+                // Golden-angle rotation per tick avoids static spokes while
+                // staying deterministic.
+                const theta = burstTick * 2.399963 + (i * Math.PI * 2) / 5
+                const cos = Math.cos(theta)
+                const sin = Math.sin(theta)
+                fluid.splat(
+                  0.5 + (radius * cos) / width,
+                  0.5 + (radius * sin) / height,
+                  ((dR * cos) / width) * 0.55,
+                  ((dR * sin) / height) * 0.55,
+                  0.9,
+                )
+              }
             },
           },
-          'sweep',
+          'burst',
         )
-        tl.set('.landing-loader', { display: 'none', pointerEvents: 'none' })
 
-        tl.addLabel('enter', `sweep+=${fast ? 0.25 : 0.55}`)
+        // M and C travel to their homes in the headline...
+        for (const morph of morphs) {
+          tl.to(
+            morph.traveler,
+            {
+              x: morph.dx,
+              y: morph.dy,
+              scale: morph.scale,
+              transformOrigin: '50% 50%',
+              duration: travelDuration,
+              ease: 'power3.inOut',
+            },
+            'burst',
+          )
+        }
+        // ...and swap with the real headline capitals on landing.
+        tl.set('[data-traveler]', { autoAlpha: 0 }, `burst+=${travelDuration}`)
+        tl.set('[data-morph]', { autoAlpha: 1 }, `burst+=${travelDuration}`)
+
+        // The rest of each word slides out from behind its capital.
+        tl.to(
+          '.name-rest-track',
+          {
+            xPercent: 0,
+            x: 0,
+            duration: fast ? 0.7 : 0.9,
+            ease: 'power4.out',
+            stagger: 0.08 * staggerScale,
+          },
+          `burst+=${travelDuration + 0.05}`,
+        )
+
+        tl.set(
+          '.landing-loader',
+          { display: 'none' },
+          `burst+=${burstDuration + 0.05}`,
+        )
+
+        tl.addLabel('enter', `burst+=${fast ? 0.25 : 0.35}`)
         tl.call(releaseScroll, undefined, 'enter')
 
         const rise = { y: 26, autoAlpha: 0 }
         const risen = { y: 0, autoAlpha: 1, duration: 1.15, ease: 'power3.out' }
         tl.fromTo('.landing-nav', rise, risen, 'enter')
         tl.fromTo('.landing-eyebrow', rise, risen, `enter+=${0.11 * staggerScale}`)
-        tl.fromTo(
-          '.name-char',
-          { yPercent: 115, y: 0 },
-          {
-            yPercent: 0,
-            y: 0,
-            duration: 1.15,
-            ease: 'power4.out',
-            stagger: 0.04 * staggerScale,
-          },
-          `enter+=${0.15 * staggerScale}`,
-        )
         tl.fromTo('.landing-role', rise, risen, `enter+=${0.27 * staggerScale}`)
         tl.fromTo('.landing-work', rise, risen, `enter+=${0.41 * staggerScale}`)
         tl.to('.landing-replay', { autoAlpha: 1, duration: 0.5 }, 'enter+=1')
@@ -192,10 +286,17 @@ function Home() {
           display: 'flex',
           pointerEvents: 'none',
           autoAlpha: 1,
-          clipPath: 'polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%)',
+          '--loader-r': '0px',
         })
         gsap.set('.loader-center', { y: 0, autoAlpha: 1 })
-        gsap.set('.loader-mark span', { y: 0 })
+        gsap.set('.loader-count, .loader-bar, .loader-caption', {
+          y: 0,
+          autoAlpha: 1,
+        })
+        gsap.set('.loader-mask', { overflow: 'hidden' })
+        gsap.set('[data-traveler]', { x: 0, y: 0, scale: 1, autoAlpha: 1 })
+        gsap.set('[data-morph]', { autoAlpha: 0 })
+        gsap.set('.name-rest-track', { xPercent: -101, x: 0 })
         gsap.set('.landing-replay', { autoAlpha: 0 })
         buildReveal(false)
       }
@@ -297,11 +398,21 @@ function Home() {
         <h1 className="landing-name" aria-label={NAME}>
           {NAME.split(' ').map((word) => (
             <span className="name-word" aria-hidden="true" key={word}>
-              {word.split('').map((char, charIndex) => (
-                <span className="name-char" key={`${word}-${charIndex}`}>
-                  {char}
+              <span className="name-char" data-morph={word[0].toLowerCase()}>
+                {word[0]}
+              </span>
+              <span className="name-rest">
+                <span className="name-rest-track">
+                  {word
+                    .slice(1)
+                    .split('')
+                    .map((char, charIndex) => (
+                      <span className="name-char" key={`${word}-${charIndex}`}>
+                        {char}
+                      </span>
+                    ))}
                 </span>
-              ))}
+              </span>
             </span>
           ))}
         </h1>
@@ -326,10 +437,10 @@ function Home() {
         <div className="loader-center">
           <div className="loader-mark">
             <span className="loader-mask">
-              <span>M</span>
+              <span data-traveler="m">M</span>
             </span>
             <span className="loader-mask">
-              <span>C</span>
+              <span data-traveler="c">C</span>
             </span>
           </div>
           <div className="loader-count">
