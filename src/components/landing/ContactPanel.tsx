@@ -34,7 +34,7 @@ export default function ContactPanel() {
             ))}
           </a>
           <div className="contact-socials">
-            <a href="https://github.com/mattcalayo" rel="noreferrer" target="_blank">
+            <a href="https://github.com/zgt" rel="noreferrer" target="_blank">
               GitHub
             </a>
             <a href="https://www.linkedin.com/in/mattcalayo" rel="noreferrer" target="_blank">
@@ -42,7 +42,7 @@ export default function ContactPanel() {
             </a>
           </div>
           <p className="contact-colophon">
-            © 2026 Matt Calayo — React, Three.js &amp; GSAP
+            © {new Date().getFullYear()} Matt Calayo — React, Three.js &amp; GSAP
           </p>
         </div>
       </div>

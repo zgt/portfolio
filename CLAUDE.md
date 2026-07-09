@@ -24,7 +24,7 @@ Personal portfolio site built on **TanStack Start** (SSR React via the Nitro nig
 
 The homepage layers a fixed, pointer-transparent WebGL canvas (`src/components/PortfolioScene.tsx`, React Three Fiber + drei) behind normal scrollable DOM content. Scroll and 3D are connected without React re-renders:
 
-1. `src/hooks/useLenisScroll.ts` creates a Lenis smooth-scroll instance (driven by its own rAF loop) and writes `{ scroll, limit, progress, velocity }` into a module-level mutable snapshot in `src/lib/scrollState.ts` on every scroll event.
+1. `src/hooks/useLenisScroll.ts` creates a Lenis smooth-scroll instance (driven by GSAP's ticker, so scroll and DOM animation share one frame loop) and writes `{ scroll, limit, progress, velocity }` into a module-level mutable snapshot in `src/lib/scrollState.ts` on every scroll event.
 2. The R3F `useFrame` loop in `PortfolioScene` reads that snapshot each frame via `getScrollSnapshot()` and lerps camera/mesh transforms toward scroll-derived targets.
 
 Keep this pattern when adding scroll-reactive 3D work: no React state or context for per-frame scroll values. `useLenisScroll()` is invoked by the route that needs it (currently `src/routes/index.tsx`) and cleans up Lenis on unmount.

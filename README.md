@@ -1,193 +1,60 @@
-Welcome to your new TanStack Start app! 
+# mattcalayo.com
 
-# Getting Started
+The source of [mattcalayo.com](https://mattcalayo.com) — the personal portfolio of Matt Calayo, designer & developer. It's built as a single scroll-driven WebGL piece: a real-time fluid simulation covers the whole surface, and the page's scroll position steers its colors, motion, and the way headlines dissolve into the flow.
 
-To run this application:
+Design direction is minimalist, type-driven, and motion-heavy on a dark forest-green identity — with heavy inspiration from [Antoine Wodniack's portfolio](https://wodniack.dev), pushed further into WebGL.
 
-```bash
-pnpm install
-pnpm dev
-```
+## Stack
 
-# Building For Production
+- **[TanStack Start](https://tanstack.com/start)** — SSR React with file-based routing, served through [Nitro](https://nitro.build/)
+- **React 19**
+- **[React Three Fiber](https://r3f.docs.pmnd.rs/) / [three.js](https://threejs.org/)** with drei — the WebGL canvas
+- **[GSAP](https://gsap.com/) ScrollTrigger** — scroll-scrubbed DOM choreography
+- **[Lenis](https://lenis.darkroom.engineering/)** — smooth scroll
+- **[Tailwind CSS v4](https://tailwindcss.com/)** — CSS-config via `@theme` in `src/styles.css` (no `tailwind.config` file)
+- **[Vite](https://vite.dev/)**
 
-To build this application for production:
+## Commands
 
-```bash
-pnpm build
-```
-
-## Testing
-
-This project uses [Vitest](https://vitest.dev/) for testing. You can run the tests with:
+Package manager is **pnpm**. There is no lint script.
 
 ```bash
-pnpm test
+pnpm dev          # dev server on port 3000
+pnpm build        # production build
+pnpm preview      # preview the production build
+pnpm test         # run tests (Vitest)
+pnpm tsc --noEmit # type-check
 ```
 
-## Styling
+## How it works
 
-This project uses [Tailwind CSS](https://tailwindcss.com/) for styling.
+### Scroll → WebGL bridge
 
-### Removing Tailwind CSS
+A fixed, pointer-transparent WebGL canvas sits behind the normal scrollable DOM. Scroll and 3D are connected **without React re-renders**:
 
-If you prefer not to use Tailwind CSS:
+1. `src/hooks/useLenisScroll.ts` runs a Lenis smooth-scroll instance and, on every scroll event, writes `{ scroll, limit, progress, velocity }` into a module-level mutable singleton in `src/lib/scrollState.ts`.
+2. The R3F `useFrame` loop in `src/components/PortfolioScene.tsx` reads that snapshot each frame and lerps camera/mesh/uniform targets toward scroll-derived values.
 
-1. Remove the demo pages in `src/routes/demo/`
-2. Replace the Tailwind import in `src/styles.css` with your own styles
-3. Remove `tailwindcss()` from the plugins array in `vite.config.ts`
-4. Uninstall the packages: `pnpm add @tailwindcss/vite tailwindcss --dev`
+Because per-frame scroll values live in a plain mutable object rather than React state or context, scrolling never triggers a re-render. Lenis rides GSAP's ticker, so scroll and DOM animation share one frame loop; the R3F loop stays separate and only reads the snapshot.
 
+### Fluid simulation
 
+The background is a real Navier–Stokes-style GPU fluid solver (`src/lib/fluid/FluidSolver.ts`, `src/lib/fluid/shaders.ts`). The pointer and scroll velocity inject impulses (splats) into the velocity field, so moving the cursor and scrolling stir the fluid.
 
-## Routing
+Quality auto-tiers by device capability (`src/lib/fluid/quality.ts`): simulation resolution and pressure-solver iterations scale down for coarse pointers, weak GPUs, and high-DPR displays. When WebGL float textures are unavailable or the visitor prefers reduced motion, it degrades to a static gradient. A `?fluid=high|low|lowest|static` query param forces a specific tier.
 
-This project uses [TanStack Router](https://tanstack.com/router) with file-based routing. Routes are managed as files in `src/routes`.
+### Section palette
 
-### Adding A Route
+Each scroll section defines a WebGL keyframe — deep/mid/bright colors plus flow-warp, gradient-warp, swell, and energy — in `src/lib/sceneState.ts`. As you scroll, the keyframes crossfade around each section boundary (a smoothstep window measured in viewport heights), and `PortfolioScene` lerps the live shader uniforms toward the blended result each frame. No React state and no per-frame allocation.
 
-To add a new route to your application just add a new file in the `./src/routes` directory.
+### Fluid text twins
 
-TanStack will automatically generate the content of the route file for you.
+DOM headlines are rasterized per-glyph into WebGL planes (`src/components/FluidTextPlanes.tsx`), positioned to line up pixel-for-pixel with the underlying HTML. The scroll choreography then lets individual letters ride and dissolve into the fluid flow — the hero name and the contact email scramble in and out of the simulation.
 
-Now that you have two routes you can use a `Link` component to navigate between them.
+## Deployment
 
-### Adding Links
+Deployed on Vercel. Nitro auto-detects the Vercel preset from the CI environment, so no preset configuration is needed.
 
-To use SPA (Single Page Application) navigation you will need to import the `Link` component from `@tanstack/react-router`.
+## Credits
 
-```tsx
-import { Link } from "@tanstack/react-router";
-```
-
-Then anywhere in your JSX you can use it like so:
-
-```tsx
-<Link to="/about">About</Link>
-```
-
-This will create a link that will navigate to the `/about` route.
-
-More information on the `Link` component can be found in the [Link documentation](https://tanstack.com/router/v1/docs/framework/react/api/router/linkComponent).
-
-### Using A Layout
-
-In the File Based Routing setup the layout is located in `src/routes/__root.tsx`. Anything you add to the root route will appear in all the routes. The route content will appear in the JSX where you render `{children}` in the `shellComponent`.
-
-Here is an example layout that includes a header:
-
-```tsx
-import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
-
-export const Route = createRootRoute({
-  head: () => ({
-    meta: [
-      { charSet: 'utf-8' },
-      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'My App' },
-    ],
-  }),
-  shellComponent: ({ children }) => (
-    <html lang="en">
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <header>
-          <nav>
-            <Link to="/">Home</Link>
-            <Link to="/about">About</Link>
-          </nav>
-        </header>
-        {children}
-        <Scripts />
-      </body>
-    </html>
-  ),
-})
-```
-
-More information on layouts can be found in the [Layouts documentation](https://tanstack.com/router/latest/docs/framework/react/guide/routing-concepts#layouts).
-
-## Server Functions
-
-TanStack Start provides server functions that allow you to write server-side code that seamlessly integrates with your client components.
-
-```tsx
-import { createServerFn } from '@tanstack/react-start'
-
-const getServerTime = createServerFn({
-  method: 'GET',
-}).handler(async () => {
-  return new Date().toISOString()
-})
-
-// Use in a component
-function MyComponent() {
-  const [time, setTime] = useState('')
-  
-  useEffect(() => {
-    getServerTime().then(setTime)
-  }, [])
-  
-  return <div>Server time: {time}</div>
-}
-```
-
-## API Routes
-
-You can create API routes by using the `server` property in your route definitions:
-
-```tsx
-import { createFileRoute } from '@tanstack/react-router'
-import { json } from '@tanstack/react-start'
-
-export const Route = createFileRoute('/api/hello')({
-  server: {
-    handlers: {
-      GET: () => json({ message: 'Hello, World!' }),
-    },
-  },
-})
-```
-
-## Data Fetching
-
-There are multiple ways to fetch data in your application. You can use TanStack Query to fetch data from a server. But you can also use the `loader` functionality built into TanStack Router to load the data for a route before it's rendered.
-
-For example:
-
-```tsx
-import { createFileRoute } from '@tanstack/react-router'
-
-export const Route = createFileRoute('/people')({
-  loader: async () => {
-    const response = await fetch('https://swapi.dev/api/people')
-    return response.json()
-  },
-  component: PeopleComponent,
-})
-
-function PeopleComponent() {
-  const data = Route.useLoaderData()
-  return (
-    <ul>
-      {data.results.map((person) => (
-        <li key={person.name}>{person.name}</li>
-      ))}
-    </ul>
-  )
-}
-```
-
-Loaders simplify your data fetching logic dramatically. Check out more information in the [Loader documentation](https://tanstack.com/router/latest/docs/framework/react/guide/data-loading#loader-parameters).
-
-# Demo files
-
-Files prefixed with `demo` can be safely deleted. They are there to provide a starting point for you to play around with the features you've installed.
-
-# Learn More
-
-You can learn more about all of the offerings from TanStack in the [TanStack documentation](https://tanstack.com).
-
-For TanStack Start specific documentation, visit [TanStack Start](https://tanstack.com/start).
+Design inspiration: [Antoine Wodniack's 2025 portfolio](https://wodniack.dev).
