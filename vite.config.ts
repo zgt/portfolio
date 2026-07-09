@@ -13,7 +13,12 @@ const config = defineConfig({
   },
   plugins: [
     devtools(),
-    nitro({ rollupConfig: { external: [/^@sentry\//] } }),
+    // Pins nitro preset behavior to the date matching the pinned nitro-nightly
+    // release below, independent of the nightly channel's ongoing changes.
+    nitro({
+      rollupConfig: { external: [/^@sentry\//] },
+      compatibilityDate: '2026-06-28',
+    }),
     tailwindcss(),
     tanstackStart(),
     viteReact(),
