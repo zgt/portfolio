@@ -7,7 +7,13 @@
  * lerping live uniforms toward it. No React state, no allocations per frame.
  */
 
-export type SectionId = 'hero' | 'project-0' | 'project-1' | 'about' | 'contact'
+export type SectionId =
+  | 'hero'
+  | 'project-0'
+  | 'project-1'
+  | 'project-2'
+  | 'about'
+  | 'contact'
 
 export type SceneKeyframe = {
   deep: [number, number, number]
@@ -47,6 +53,18 @@ export const SECTION_KEYFRAMES: Record<SectionId, SceneKeyframe> = {
     gradWarp: 0.5,
     swell: 0.05,
     energy: 1.08,
+  },
+  // Theater blackout beat: darkest floor on the page, punchy bright so
+  // stirred fluid cuts through like a projector beam, highest gradWarp
+  // for film-grain shimmer.
+  'project-2': {
+    deep: [0.008, 0.048, 0.028],
+    mid: [0.042, 0.2, 0.115],
+    bright: [0.36, 0.66, 0.4],
+    flowWarp: 0.0007,
+    gradWarp: 0.55,
+    swell: 0.045,
+    energy: 0.95,
   },
   about: {
     deep: [0.012, 0.055, 0.038],

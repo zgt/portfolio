@@ -24,7 +24,7 @@ const projects: ProjectEntry[] = [
     title: "Calayo Clothing",
     meta: "Next.js / Supabase / Better Auth",
     desc: "Commission platform and garment showcase for a one-person clothing studio — measurements, order tracking, client details, and production notes all organized around the way custom garments actually get made.",
-    href: "#",
+    href: "https://clothing.calayo.net",
     // Drop homepage screenshots into public/images and list them here,
     // front-of-stack first, e.g. images: ['/images/calayo-1.png',
     // '/images/calayo-2.png'] — ProjectDeck renders two procedural
@@ -33,9 +33,16 @@ const projects: ProjectEntry[] = [
   {
     title: "Tokilist",
     meta: "Next.js / Expo / tRPC / Drizzle",
-    desc: "Task manager that actually gets out of your way — an mobile app and website with smart tasks, shared lists, reminders, widgets, and flexible views for organizing life without turning planning into another chore.",
-    href: "#",
+    desc: "Task manager that actually gets out of your way — a mobile app and website with smart tasks, shared lists, reminders, widgets, and flexible views for organizing life without turning planning into another chore.",
+    href: "https://toki.calayo.net",
     // e.g. images: ['/images/tokilist-1.png', '/images/tokilist-2.png']
+  },
+  {
+    title: "Stokizy Pictures",
+    meta: "Next.js / React / Prisma / PostgreSQL / Better Auth",
+    desc: "Stokizy Pictures is a curated physical-media movie platform — personal DVD deliveries, unlockable film libraries, reviews, and private forums that turn movie night into a small film club.",
+    // No live URL yet, so the CTA is omitted.
+    // e.g. images: ['/images/stokizy-1.png', '/images/stokizy-2.png']
   },
 ];
 
@@ -86,7 +93,6 @@ function Home() {
   useScrollChoreography(rootRef);
   const countRef = useRef<HTMLSpanElement>(null);
   const barRef = useRef<HTMLSpanElement>(null);
-  const replayRef = useRef<(() => void) | null>(null);
   const nameRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -126,7 +132,6 @@ function Home() {
       gsap.set(ENTRANCE_TARGETS, { y: 26, autoAlpha: 0 });
       gsap.set("[data-morph]", { autoAlpha: 0 });
       gsap.set(".name-rest-track", { xPercent: -101, x: 0 });
-      gsap.set(".landing-replay", { autoAlpha: 0 });
 
       const releaseScroll = () => {
         html.style.overflow = previousOverflow;
@@ -144,7 +149,7 @@ function Home() {
             // re-measure or scrollTo clamps against a stale limit.
             lenis?.resize();
             lenis?.scrollTo(hash, { immediate: true });
-            // Consume the hash so the replay intro doesn't re-jump here.
+            // Consume the hash so a remount doesn't re-jump here.
             // Must go through the router: raw history.replaceState fires its
             // scroll restoration, which stomps the jump with scrollTo(0).
             navigate({ to: "/", replace: true, resetScroll: false });
@@ -157,7 +162,6 @@ function Home() {
         gsap.set(ENTRANCE_TARGETS, { y: 0, autoAlpha: 1 });
         gsap.set("[data-morph]", { autoAlpha: 1 });
         gsap.set(".name-rest-track", { xPercent: 0, x: 0 });
-        gsap.set(".landing-replay", { autoAlpha: 1 });
         document.querySelector(".landing-name")?.classList.add("name-revealed");
         if (countRef.current) countRef.current.textContent = "100";
         releaseScroll();
@@ -381,37 +385,6 @@ function Home() {
           risen,
           `enter+=${0.41 * staggerScale}`,
         );
-        tl.to(".landing-replay", { autoAlpha: 1, duration: 0.5 }, "enter+=1");
-        return tl;
-      };
-
-      replayRef.current = () => {
-        // The FLIP measurement assumes an unscrolled viewport; rewind and
-        // re-lock before rebuilding (releaseScroll re-arms at 'enter').
-        getLenis()?.scrollTo(0, { immediate: true });
-        getLenis()?.stop();
-        html.style.overflow = "hidden";
-        setIntroDone(false);
-        gsap.set(".landing-loader", {
-          display: "flex",
-          pointerEvents: "none",
-          autoAlpha: 1,
-          "--loader-r": "0px",
-        });
-        gsap.set(".loader-center", { y: 0, autoAlpha: 1 });
-        gsap.set(".loader-count, .loader-bar, .loader-caption", {
-          y: 0,
-          autoAlpha: 1,
-        });
-        gsap.set(".loader-mask", { overflow: "hidden" });
-        gsap.set("[data-traveler]", { x: 0, y: 0, scale: 1, autoAlpha: 1 });
-        gsap.set("[data-morph]", { autoAlpha: 0 });
-        gsap.set(".name-rest-track", { xPercent: -101, x: 0 });
-        gsap.set(".landing-replay", { autoAlpha: 0 });
-        document
-          .querySelector(".landing-name")
-          ?.classList.remove("name-revealed");
-        buildReveal(false);
       };
 
       if (reducedMotion) {
@@ -661,14 +634,6 @@ function Home() {
           <p className="loader-caption">Matt&nbsp;Calayo</p>
         </div>
       </div>
-
-      <button
-        type="button"
-        className="landing-replay"
-        onClick={() => replayRef.current?.()}
-      >
-        ↻ Replay intro
-      </button>
     </main>
   );
 }

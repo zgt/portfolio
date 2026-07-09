@@ -905,30 +905,6 @@ button {
   opacity: 0;
 }
 
-.landing-replay {
-  position: fixed;
-  right: 20px;
-  bottom: 16px;
-  z-index: 41;
-  border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
-  border-radius: 20px;
-  background: color-mix(in srgb, var(--paper-soft) 55%, transparent);
-  backdrop-filter: blur(6px);
-  padding: 8px 13px;
-  color: var(--accent);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  cursor: pointer;
-  opacity: 0;
-  visibility: hidden;
-}
-
-.landing-replay:hover {
-  background: color-mix(in srgb, var(--paper-soft) 85%, transparent);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .loader-mask span,
   .name-rest-track {

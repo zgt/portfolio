@@ -6,7 +6,8 @@ export type ProjectEntry = {
   title: string
   meta: string
   desc: string
-  href: string
+  /** Omitted means no live URL yet, so the CTA is hidden. */
+  href?: string
   /** Homepage screenshots, front-of-stack first. */
   images?: string[]
 }
@@ -67,9 +68,16 @@ export default function ProjectPanel({
           </h2>
           <p className="project-meta">{project.meta}</p>
           <p className="project-desc">{project.desc}</p>
-          <a className="project-link" href={project.href}>
-            View project <span className="project-arrow">↗</span>
-          </a>
+          {project.href && (
+            <a
+              className="project-link"
+              href={project.href}
+              target="_blank"
+              rel="noreferrer"
+            >
+              View project <span className="project-arrow">↗</span>
+            </a>
+          )}
         </div>
       </div>
     </section>

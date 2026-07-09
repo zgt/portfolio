@@ -526,11 +526,11 @@ export default function FluidTextPlanes() {
       // intro adds only after the M/C travelers land and the word slide
       // finishes — isIntroDone() flips at the earlier 'enter' label, while
       // the capitals are still mid-flight, and showing the full-name twin
-      // then would double the M and C. The replay rewind removes the class
-      // (and introDone) so the twin hides for the encore too. Rasterizing is
-      // held back by the same gate: the per-glyph raster measures span
-      // rects, which only match the resting layout once the reveal's masks
-      // and travels have landed at identity.
+      // then would double the M and C. A StrictMode remount clears the class
+      // (and introDone) so the twin re-hides for the replayed intro.
+      // Rasterizing is held back by the same gate: the per-glyph raster
+      // measures span rects, which only match the resting layout once the
+      // reveal's masks and travels have landed at identity.
       const revealGatePassed =
         !rt.deferUntilIntro ||
         (isIntroDone() && rt.el.classList.contains('name-revealed'))
