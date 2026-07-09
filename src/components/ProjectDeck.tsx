@@ -32,7 +32,9 @@ const CHROMA_STRENGTH = 0.35
 const PLACEHOLDER_CARDS = 2
 const DEAL_START = 0.505
 const DEAL_WIDTH = 0.11
-const DEAL_SPACING = 0.12
+// Spacing exceeds width so each freshly-promoted card lingers at the front
+// (~17vh of scroll) before its own deal window opens.
+const DEAL_SPACING = 0.175
 const SLOT_Y = 0.11
 const LIFT = 1.05
 const SLOT_Z = 0.12
