@@ -144,6 +144,11 @@ type TextRuntime = {
   /** Live CSSStyleDeclaration — getComputedStyle's return value tracks the
       element automatically, no need to re-query per frame. */
   style: CSSStyleDeclaration
+  /** Text color captured at runtime creation, before is-fluid-text makes
+      the live computed color transparent — a re-raster after the twin is
+      shown (resize; the contact mail's letter-spacing settle) would
+      otherwise bake blank textures. */
+  ink: string
   /** Per-glyph path (hero name) — null for plain paragraph entries. */
   glyphs: GlyphRuntime[] | null
   /** Single-plane path — null when glyphs is set. */
@@ -227,6 +232,7 @@ function makeGlyphCanvas(
   pad: number,
   cs: CSSStyleDeclaration,
   fontSpec: string,
+  ink: string,
 ) {
   const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR)
   const scale = Math.min(dpr, MAX_TEXTURE_DIM / padW, MAX_TEXTURE_DIM / padH)
@@ -249,7 +255,7 @@ function makeGlyphCanvas(
   ctx.translate(pad, pad)
   ctx.font = fontSpec
   ctx.textBaseline = 'alphabetic'
-  ctx.fillStyle = cs.color
+  ctx.fillStyle = ink
   if ('letterSpacing' in ctx) {
     ctx.letterSpacing = cs.letterSpacing
   }
@@ -315,6 +321,7 @@ async function rasterizeGlyphs(rt: TextRuntime, rect: DOMRect) {
       pad,
       cs,
       fontSpec,
+      rt.ink,
     )
     if (!made) continue
     const { canvas, ctx } = made
@@ -326,10 +333,12 @@ async function rasterizeGlyphs(rt: TextRuntime, rect: DOMRect) {
     }
     // Half-leading places the first baseline exactly as CSS line layout
     // does; snapping the span's own top offset to a line index keeps the
-    // math exact if the name ever wraps at narrow widths.
+    // math exact if the name ever wraps at narrow widths. Clamped at 0: a
+    // span caught mid-dissolve (page reloaded inside a project's exit
+    // window) sits above its line box and would otherwise round to -1.
     const firstBaseline = (lineHeightPx - (fontAsc + fontDesc)) / 2 + fontAsc
     const spanTop = spanRect.top - rect.top
-    const lineIndex = Math.round(spanTop / lineHeightPx)
+    const lineIndex = Math.max(0, Math.round(spanTop / lineHeightPx))
     const baseline = firstBaseline + lineIndex * lineHeightPx - spanTop
     ctx.fillText(g.span.textContent ?? '', 0, baseline)
     canvas.remove()
@@ -369,6 +378,7 @@ async function rasterizeEntry(rt: TextRuntime, entry: FluidTextEntry, rect: DOMR
     pad,
     cs,
     fontSpec,
+    rt.ink,
   )
   if (!made) return
   const { canvas, ctx } = made
@@ -489,6 +499,9 @@ export default function FluidTextPlanes() {
           el: entry.el,
           deferUntilIntro: Boolean(entry.deferUntilIntro),
           style: getComputedStyle(entry.el),
+          // Runtimes are created before canShow can ever flip is-fluid-text
+          // on, so the computed color is still the real ink here.
+          ink: getComputedStyle(entry.el).color,
           glyphs,
           mesh,
           material,
@@ -570,10 +583,12 @@ export default function FluidTextPlanes() {
           }
           // Opacity doesn't inherit through computed style; the char × word
           // product covers both animation tiers (chars on fine pointers,
-          // word wrappers on coarse).
+          // word wrappers on coarse), and the anchor element's own opacity
+          // carries the CSS enter ramp (project titles; 1 for the hero).
           const opacity = Math.min(
             (parseFloat(g.spanStyle.opacity) || 0) *
-              (g.wordStyle ? parseFloat(g.wordStyle.opacity) || 0 : 1),
+              (g.wordStyle ? parseFloat(g.wordStyle.opacity) || 0 : 1) *
+              (parseFloat(rt.style.opacity) || 0),
             1,
           )
           const fade = 1 - opacity

@@ -92,7 +92,7 @@ export function useScrollChoreography(rootRef: RefObject<HTMLElement | null>) {
             autoAlpha: 0,
             ease: "power2.in",
             duration: 0.6,
-            stagger: { each: 0.035, from: "center" },
+            stagger: { each: 0.035, from: "random" },
             immediateRender: false,
           },
           0.1,
@@ -143,6 +143,81 @@ export function useScrollChoreography(rootRef: RefObject<HTMLElement | null>) {
                 panel.style.setProperty("--g", dwell.g.toFixed(4)),
             },
           );
+
+          // Title scramble-out, mirroring the hero exit: the letters rise
+          // and dissolve in random order over --p 0.72→0.87, and the WebGL
+          // glyph twins read the fading span opacity and wash the letters
+          // into the fluid. Timed to start just after the last card deal
+          // (~0.715, see ProjectDeck) and run mostly while the sticky is
+          // still pinned (release at 0.75) — after ~0.87 the released
+          // content has scrolled off the top, so a later dissolve would
+          // play offscreen. The empty tween at 1 pins the timeline duration
+          // so tween positions line up with --p.
+          const titleTargets = panel.querySelectorAll<HTMLElement>(
+            AMP < 1 ? ".project-title .name-word" : ".project-title .name-char",
+          );
+          if (titleTargets.length > 0) {
+            const titleTl = gsap.timeline({
+              scrollTrigger: {
+                trigger: panel,
+                start: "top bottom",
+                end: "bottom top",
+                scrub: true,
+                invalidateOnRefresh: true,
+              },
+            });
+            titleTl.fromTo(
+              titleTargets,
+              { yPercent: 0, y: 0, autoAlpha: 1 },
+              {
+                yPercent: -55 * AMP,
+                autoAlpha: 0,
+                ease: "power2.in",
+                duration: 0.08,
+                stagger: { amount: 0.07, from: "random" },
+                immediateRender: false,
+              },
+              0.72,
+            );
+            titleTl.set({}, {}, 1);
+          }
+        }
+
+        // Contact email scramble-in. The contact panel is the page's last
+        // section — --p tops out around 0.545 at the end of the scroll — so
+        // this is the hero dissolve in reverse: letters fade in, staggered
+        // in random order, as the section arrives. Opacity only, no char
+        // transforms: the WebGL glyph twins turn the fade into motion
+        // (faded glyphs scatter with the fluid and spring home as opacity
+        // lands), and untransformed spans keep the per-glyph raster exact
+        // even when it fires mid-animation. The window closes at 0.42,
+        // where .contact-mail's letter-spacing settle also lands. fromTo's
+        // default immediateRender hides the chars from page load onward.
+        const mailChars = gsap.utils.toArray<HTMLElement>(
+          ".contact-mail .name-char",
+        );
+        if (mailChars.length > 0) {
+          const mailTl = gsap.timeline({
+            scrollTrigger: {
+              trigger: ".panel-contact",
+              start: "top bottom",
+              end: "bottom top",
+              scrub: true,
+              invalidateOnRefresh: true,
+            },
+          });
+          mailTl.fromTo(
+            mailChars,
+            { autoAlpha: 0 },
+            {
+              autoAlpha: 1,
+              ease: "power2.out",
+              duration: 0.1,
+              stagger: { amount: 0.08, from: "random" },
+            },
+            0.24,
+          );
+          mailTl.set({}, {}, 1);
         }
       }, root);
     };

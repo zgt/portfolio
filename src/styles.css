@@ -252,7 +252,10 @@ button {
 }
 
 .panel-project {
-  height: 160vh;
+  /* Tall enough that the 100lvh sticky stays pinned (pin ≈ --p 0.25→0.75)
+     through both card deals plus a hold after the last one — the section
+     only scrolls off after the deck choreography finishes. */
+  height: 300vh;
   z-index: 6;
 }
 
@@ -504,6 +507,9 @@ button {
    Opacity windows are enter/hold/exit ramps over the section progress --p
    (0 = section top at viewport bottom, 1 = section bottom at viewport top).
    Out-of-range calc() results clamp for free: opacity clamps to [0,1].
+   Exit ramps all start at or after --p = 0.75, where the panel's sticky
+   releases — the section stays fully visible through the card deals and the
+   hold that follows them, and only fades as it physically scrolls off.
    --g is the gallery dwell coordinate (+1 below → 0 centered → -1 above),
    eased through GSAP's SlowMo so panels linger legibly at center. */
 
@@ -530,7 +536,7 @@ button {
   aspect-ratio: 16 / 10;
   border: 1px solid var(--line);
   background: color-mix(in oklab, var(--panel) 22%, transparent);
-  opacity: calc(min(var(--p) / 0.35, (1 - var(--p)) / 0.3, 1) * 0.85);
+  opacity: calc(min(var(--p) / 0.35, (1 - var(--p)) / 0.24, 1) * 0.85);
   transform: translate3d(0, calc(-50% + var(--g) * 10vh * var(--amp)), 0);
 }
 
@@ -555,11 +561,15 @@ button {
 }
 
 /* Shared by every FluidTextPlanes.tsx anchor (.landing-name, .project-title,
-   .about-lede): once its WebGL twin is live, the DOM glyphs go transparent —
-   they stay in the document for layout/SEO/selection but render nothing.
-   Gated on data-webgl so the static tier (no canvas) keeps normal text. */
+   .about-lede, .contact-mail): once its WebGL twin is live, the DOM glyphs
+   go transparent — they stay in the document for layout/SEO/selection but
+   render nothing. Gated on data-webgl so the static tier (no canvas) keeps
+   normal text. text-fill-color rather than color: the rasterizer bakes the
+   element's computed color into the twin's textures, and re-rasters (resize,
+   or .contact-mail's letter-spacing settle) must keep reading ink — with
+   `color: transparent` they'd bake invisible glyphs. */
 :root[data-webgl='active'] .is-fluid-text {
-  color: transparent;
+  -webkit-text-fill-color: transparent;
 }
 
 :root[data-webgl='active'] .is-fluid-text::selection {
@@ -572,7 +582,7 @@ button {
   color: var(--accent);
   font-size: 12.5px;
   letter-spacing: 0.34em;
-  opacity: calc(min(var(--p) / 0.3, (1 - var(--p)) / 0.3, 1));
+  opacity: calc(min(var(--p) / 0.3, (1 - var(--p)) / 0.24, 1));
   transform: translate3d(calc(var(--g) * -6vw * var(--amp)), 0, 0);
 }
 
@@ -585,7 +595,10 @@ button {
   letter-spacing: -0.01em;
   line-height: 1;
   font-variation-settings: 'opsz' 72;
-  opacity: calc(min(var(--p) / 0.32, (1 - var(--p)) / 0.32, 1));
+  /* Enter ramp only — the exit is the per-char scramble dissolve driven by
+     useScrollChoreography (a CSS exit fade here would double-fade the DOM
+     tier and never reach the WebGL glyph twins, which read span opacity). */
+  opacity: calc(min(var(--p) / 0.32, 1));
   transform: translate3d(0, calc(var(--g) * 22vh * var(--amp)), 0);
 }
 
@@ -595,7 +608,7 @@ button {
   font-size: 12px;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  opacity: calc(min((var(--p) - 0.06) / 0.3, (1 - var(--p)) / 0.28, 1));
+  opacity: calc(min((var(--p) - 0.06) / 0.3, (1 - var(--p)) / 0.22, 1));
   transform: translate3d(0, calc((0.5 - var(--p)) * 6vh * var(--amp)), 0);
 }
 
@@ -605,7 +618,7 @@ button {
   color: var(--ink-mist);
   font-size: 13.5px;
   line-height: 1.75;
-  opacity: calc(min((var(--p) - 0.1) / 0.3, (1 - var(--p)) / 0.26, 1));
+  opacity: calc(min((var(--p) - 0.1) / 0.3, (1 - var(--p)) / 0.2, 1));
   transform: translate3d(0, calc((0.5 - var(--p)) * 8vh * var(--amp)), 0);
 }
 
@@ -619,7 +632,7 @@ button {
   text-decoration: none;
   border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
   padding-bottom: 4px;
-  opacity: calc(min((var(--p) - 0.14) / 0.3, (1 - var(--p)) / 0.24, 1));
+  opacity: calc(min((var(--p) - 0.14) / 0.3, (1 - var(--p)) / 0.18, 1));
   transform: translate3d(0, calc((0.5 - var(--p)) * 10vh * var(--amp)), 0);
 }
 
@@ -738,9 +751,14 @@ button {
   line-height: 1.05;
   text-decoration: none;
   font-variation-settings: 'opsz' 72;
-  /* The page settles: tracking narrows to rest as the section arrives. */
+  /* The char spans are inline-blocks, which would add wrap points a plain
+     text address doesn't have. */
+  white-space: nowrap;
+  /* The page settles: tracking narrows to rest as the section arrives.
+     No opacity ramp here — the per-char scramble-in owns the fade (see
+     useScrollChoreography), and the WebGL glyph twins only read span
+     opacity anyway. */
   letter-spacing: calc((1 - clamp(0, var(--p) / 0.42, 1)) * 0.06em);
-  opacity: calc(min(var(--p) / 0.36, 1));
 }
 
 .contact-mail:hover {
@@ -773,6 +791,18 @@ button {
   font-size: 11px;
   letter-spacing: 0.14em;
   opacity: calc(min((var(--p) - 0.12) / 0.3, 1));
+}
+
+/* Covers long anchor jumps (see scrollToAnchor in routes/index.tsx): below
+   the loader, above everything else, and interactive only while visible. */
+.nav-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: var(--paper);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* Loader */

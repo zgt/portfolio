@@ -46,8 +46,24 @@ export default function ProjectPanel({
         <div className="project-body">
           <div className="project-media" ref={mediaRef} aria-hidden="true" />
           <p className="project-index">{String(index + 1).padStart(2, '0')}</p>
-          <h2 className="project-title" ref={titleRef}>
-            {project.title}
+          {/* Hero-style char spans: FluidTextPlanes switches to its per-glyph
+              path when it finds .name-char spans, so each letter gets its own
+              WebGL plane and can wash out with the fluid as the scroll
+              choreography dissolves it (random-stagger, like the hero exit). */}
+          <h2 className="project-title" ref={titleRef} aria-label={project.title}>
+            {project.title.split(' ').map((word, wordIndex) => (
+              <span
+                className="name-word"
+                aria-hidden="true"
+                key={`${word}-${wordIndex}`}
+              >
+                {word.split('').map((char, charIndex) => (
+                  <span className="name-char" key={charIndex}>
+                    {char}
+                  </span>
+                ))}
+              </span>
+            ))}
           </h2>
           <p className="project-meta">{project.meta}</p>
           <p className="project-desc">{project.desc}</p>
