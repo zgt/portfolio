@@ -17,11 +17,9 @@ const CHROMA_STRENGTH = 0.25
 const MAX_DPR = 2
 const MAX_TEXTURE_DIM = 4096
 const RESIZE_DEBOUNCE_MS = 200
-/** Approximate ascent-to-font-size ratio for Newsreader, used to place the
-    first baseline the way the DOM's line-height flow would. Sub-pixel
-    mismatches don't matter — the DOM glyphs are invisible once the WebGL
-    twin is live. */
-const ASCENT_RATIO = 0.82
+/** Fallback ascent-to-font-size ratio for browsers without
+    fontBoundingBoxAscent — the real metrics come from measureText below. */
+const FALLBACK_ASCENT_RATIO = 0.82
 /** Canvas + plane bleed around the element's rect, as a fraction of the font
     size. Descenders (y, g) and italic overhang extend past the CSS content
     box — the DOM shows them via overflow, so the texture needs the margin
@@ -182,8 +180,23 @@ async function rasterizeEntry(rt: TextRuntime, entry: FluidTextEntry, rect: DOMR
   const canvas = document.createElement('canvas')
   canvas.width = texW
   canvas.height = texH
+  // ctx.font can't express font-variation-settings (Newsreader's 'opsz' 72
+  // display cut has visibly different glyph proportions than the default
+  // optical size). Chromium resolves canvas-text variation settings from the
+  // canvas element's computed style, so mirror the source element's and keep
+  // the canvas attached (hidden) while drawing so the style actually applies.
+  if (cs.fontVariationSettings && cs.fontVariationSettings !== 'normal') {
+    canvas.style.fontVariationSettings = cs.fontVariationSettings
+  }
+  canvas.style.position = 'fixed'
+  canvas.style.visibility = 'hidden'
+  canvas.style.pointerEvents = 'none'
+  document.body.appendChild(canvas)
   const ctx = canvas.getContext('2d')
-  if (!ctx) return
+  if (!ctx) {
+    canvas.remove()
+    return
+  }
 
   ctx.scale(scale, scale)
   ctx.translate(pad, pad)
@@ -194,17 +207,50 @@ async function rasterizeEntry(rt: TextRuntime, entry: FluidTextEntry, rect: DOMR
     ctx.letterSpacing = letterSpacing
   }
 
-  const lines = wrapLines(ctx, text, rect.width)
-  let y = (lineHeightPx - fontSizePx) / 2 + fontSizePx * ASCENT_RATIO
-  for (const line of lines) {
-    const lineWidth = ctx.measureText(line).width
-    let x = 0
-    if (textAlign === 'center') x = (rect.width - lineWidth) / 2
-    else if (textAlign === 'right' || textAlign === 'end')
-      x = rect.width - lineWidth
-    ctx.fillText(line, x, y)
-    y += lineHeightPx
+  // Place the first baseline exactly as CSS line layout does: half-leading
+  // splits the difference between line-height and the font's bounding box,
+  // and the baseline sits an ascent below that. The old 0.82-of-font-size
+  // approximation ran ~8px low at hero sizes (Newsreader's real ascent
+  // ratio is ~0.74) — a visible drop when the twin swaps in over the DOM.
+  const probe = ctx.measureText('Mg')
+  const fontAsc =
+    probe.fontBoundingBoxAscent || fontSizePx * FALLBACK_ASCENT_RATIO
+  const fontDesc =
+    probe.fontBoundingBoxDescent || fontSizePx * (1 - FALLBACK_ASCENT_RATIO)
+  const firstBaseline = (lineHeightPx - (fontAsc + fontDesc)) / 2 + fontAsc
+  const glyphSpans = Array.from(el.querySelectorAll<HTMLElement>('.name-char'))
+  if (glyphSpans.length > 0) {
+    // Per-glyph path (hero name): the DOM lays out one span per character
+    // with CSS-margin word gaps, so a plain-string raster with a real space
+    // and re-measured centering lands a few px off — visible as a size pop
+    // when the twin swaps in. Drawing each glyph at its measured span
+    // position makes the twin pixel-identical. Callers must only rasterize
+    // once those spans rest at layout position (post-reveal, transforms at
+    // identity) — mid-intro rects would bake in the travel offsets.
+    for (const span of glyphSpans) {
+      const spanRect = span.getBoundingClientRect()
+      ctx.fillText(
+        span.textContent ?? '',
+        spanRect.left - rect.left,
+        firstBaseline,
+      )
+    }
+  } else {
+    const lines = wrapLines(ctx, text, rect.width)
+    let y = firstBaseline
+    for (const line of lines) {
+      const lineWidth = ctx.measureText(line).width
+      let x = 0
+      if (textAlign === 'center') x = (rect.width - lineWidth) / 2
+      else if (textAlign === 'right' || textAlign === 'end')
+        x = rect.width - lineWidth
+      ctx.fillText(line, x, y)
+      y += lineHeightPx
+    }
   }
+
+  // Pixels are in the backing store; the canvas no longer needs the DOM.
+  canvas.remove()
 
   if (token !== rt.rasterToken) return
 
@@ -323,9 +369,23 @@ export default function FluidTextPlanes() {
         continue
       }
 
+      // Deferred entries (the hero name) wait for `name-revealed`, which the
+      // intro adds only after the M/C travelers land and the word slide
+      // finishes — isIntroDone() flips at the earlier 'enter' label, while
+      // the capitals are still mid-flight, and showing the full-name twin
+      // then would double the M and C. The replay rewind removes the class
+      // (and introDone) so the twin hides for the encore too. Rasterizing is
+      // held back by the same gate: the per-glyph raster measures span
+      // rects, which only match the resting layout once the reveal's masks
+      // and travels have landed at identity.
+      const revealGatePassed =
+        !rt.deferUntilIntro ||
+        (isIntroDone() && rt.el.classList.contains('name-revealed'))
+
       const dimsChanged =
-        Math.abs(rect.width - rt.lastWidth) > 0.5 ||
-        Math.abs(rect.height - rt.lastHeight) > 0.5
+        revealGatePassed &&
+        (Math.abs(rect.width - rt.lastWidth) > 0.5 ||
+          Math.abs(rect.height - rt.lastHeight) > 0.5)
       if (dimsChanged) {
         const isFirstRaster = rt.lastWidth === 0 && rt.lastHeight === 0
         rt.lastWidth = rect.width
@@ -366,16 +426,7 @@ export default function FluidTextPlanes() {
       rt.material.uniforms.uVelocity.value = velocityTexture
       rt.material.uniforms.uOpacity.value = sampleOpacity(rt)
 
-      // Deferred entries (the hero name) wait for `name-revealed`, which the
-      // intro adds only after the M/C travelers land and the word slide
-      // finishes — isIntroDone() flips at the earlier 'enter' label, while
-      // the capitals are still mid-flight, and showing the full-name twin
-      // then would double the M and C. The replay rewind removes the class
-      // (and introDone) so the twin hides for the encore too.
-      const canShow =
-        rt.textureReady &&
-        (!rt.deferUntilIntro ||
-          (isIntroDone() && rt.el.classList.contains('name-revealed')))
+      const canShow = rt.textureReady && revealGatePassed
       if (canShow !== rt.shown) {
         rt.shown = canShow
         rt.el.classList.toggle('is-fluid-text', canShow)
