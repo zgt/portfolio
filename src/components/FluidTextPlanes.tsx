@@ -22,6 +22,15 @@ const RESIZE_DEBOUNCE_MS = 200
     mismatches don't matter — the DOM glyphs are invisible once the WebGL
     twin is live. */
 const ASCENT_RATIO = 0.82
+/** Canvas + plane bleed around the element's rect, as a fraction of the font
+    size. Descenders (y, g) and italic overhang extend past the CSS content
+    box — the DOM shows them via overflow, so the texture needs the margin
+    too or they clip at the plane's edge. */
+const PAD_RATIO = 0.35
+
+function padPxFor(style: CSSStyleDeclaration) {
+  return (parseFloat(style.fontSize) || 16) * PAD_RATIO
+}
 
 const vertexShader = /* glsl */ `
   varying vec2 vUv;
@@ -159,14 +168,16 @@ async function rasterizeEntry(rt: TextRuntime, entry: FluidTextEntry, rect: DOMR
   }
   if (token !== rt.rasterToken) return
 
+  // Bleed margin: the plane and UV mapping expand by the same pad in
+  // useFrame, so the drawn glyphs still land pixel-identical on screen.
+  const pad = fontSizePx * PAD_RATIO
+  const padW = rect.width + pad * 2
+  const padH = rect.height + pad * 2
+
   const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR)
-  const scale = Math.min(
-    dpr,
-    MAX_TEXTURE_DIM / rect.width,
-    MAX_TEXTURE_DIM / rect.height,
-  )
-  const texW = Math.max(1, Math.round(rect.width * scale))
-  const texH = Math.max(1, Math.round(rect.height * scale))
+  const scale = Math.min(dpr, MAX_TEXTURE_DIM / padW, MAX_TEXTURE_DIM / padH)
+  const texW = Math.max(1, Math.round(padW * scale))
+  const texH = Math.max(1, Math.round(padH * scale))
 
   const canvas = document.createElement('canvas')
   canvas.width = texW
@@ -175,6 +186,7 @@ async function rasterizeEntry(rt: TextRuntime, entry: FluidTextEntry, rect: DOMR
   if (!ctx) return
 
   ctx.scale(scale, scale)
+  ctx.translate(pad, pad)
   ctx.font = fontSpec
   ctx.textBaseline = 'alphabetic'
   ctx.fillStyle = color
@@ -329,27 +341,41 @@ export default function FluidTextPlanes() {
         }
       }
 
+      // Same bleed pad as rasterizeEntry — plane and texture must expand in
+      // lockstep for the glyphs to stay aligned with the (invisible) DOM.
+      const pad = padPxFor(rt.style)
+      const padW = rect.width + pad * 2
+      const padH = rect.height + pad * 2
+
       const centerXpx = rect.left + rect.width / 2
       const centerYpx = rect.top + rect.height / 2
       const worldX = (centerXpx / cw - 0.5) * viewport.width
       const worldY = -(centerYpx / ch - 0.5) * viewport.height
-      const worldW = (rect.width / cw) * viewport.width
-      const worldH = (rect.height / ch) * viewport.height
+      const worldW = (padW / cw) * viewport.width
+      const worldH = (padH / ch) * viewport.height
 
       rt.mesh.position.set(worldX, worldY, PLANE_Z)
       rt.mesh.scale.set(worldW, worldH, 1)
 
-      const originU = rect.left / cw
-      const originV = 1 - (rect.top + rect.height) / ch
-      const scaleU = rect.width / cw
-      const scaleV = rect.height / ch
+      const originU = (rect.left - pad) / cw
+      const originV = 1 - (rect.top + rect.height + pad) / ch
+      const scaleU = padW / cw
+      const scaleV = padH / ch
       rt.material.uniforms.uScreenOrigin.value.set(originU, originV)
       rt.material.uniforms.uScreenScale.value.set(scaleU, scaleV)
       rt.material.uniforms.uVelocity.value = velocityTexture
       rt.material.uniforms.uOpacity.value = sampleOpacity(rt)
 
+      // Deferred entries (the hero name) wait for `name-revealed`, which the
+      // intro adds only after the M/C travelers land and the word slide
+      // finishes — isIntroDone() flips at the earlier 'enter' label, while
+      // the capitals are still mid-flight, and showing the full-name twin
+      // then would double the M and C. The replay rewind removes the class
+      // (and introDone) so the twin hides for the encore too.
       const canShow =
-        rt.textureReady && (!rt.deferUntilIntro || isIntroDone())
+        rt.textureReady &&
+        (!rt.deferUntilIntro ||
+          (isIntroDone() && rt.el.classList.contains('name-revealed')))
       if (canShow !== rt.shown) {
         rt.shown = canShow
         rt.el.classList.toggle('is-fluid-text', canShow)
