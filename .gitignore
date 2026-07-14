@@ -8,7 +8,9 @@ dist-ssr
 .tanstack
 .wrangler
 .output
+.vercel
 .vinxi
 __unconfig*
 todos.json
 .claude/settings.local.json
+.env*
