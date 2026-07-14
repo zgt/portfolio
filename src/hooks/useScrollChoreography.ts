@@ -191,8 +191,20 @@ export function useScrollChoreography(rootRef: RefObject<HTMLElement | null>) {
         // (faded glyphs scatter with the fluid and spring home as opacity
         // lands), and untransformed spans keep the per-glyph raster exact
         // even when it fires mid-animation. The window closes at 0.42,
-        // where .contact-mail's letter-spacing settle also lands. fromTo's
-        // default immediateRender hides the chars from page load onward.
+        // where .contact-mail's letter-spacing settle also lands.
+        //
+        // The hidden resting state is a set() at position 0, not the fromTo's
+        // immediateRender. immediateRender fires once, at creation; a
+        // ScrollTrigger refresh (fonts, images, resize) then reverts the
+        // timeline, stripping those inline styles, and GSAP skips the
+        // re-render because the playhead hasn't moved — so the chars were
+        // left with no inline opacity at all, i.e. fully visible, and never
+        // scrambled. Hence both halves of the fix: a set() at 0 (re-applies
+        // the hidden state to every char whenever the timeline renders at
+        // rest, which a staggered fromTo alone will not do) and the forced
+        // render in onRefresh (guarantees that render actually happens after
+        // the revert). The hero/title dissolves don't need this — they animate
+        // out, so a stripped style lands them on their natural resting state.
         const mailChars = gsap.utils.toArray<HTMLElement>(
           ".contact-mail .name-char",
         );
@@ -204,8 +216,13 @@ export function useScrollChoreography(rootRef: RefObject<HTMLElement | null>) {
               end: "bottom top",
               scrub: true,
               invalidateOnRefresh: true,
+              onRefresh: (self) => {
+                const tl = self.animation;
+                tl?.render(tl.time(), false, true);
+              },
             },
           });
+          mailTl.set(mailChars, { autoAlpha: 0 }, 0);
           mailTl.fromTo(
             mailChars,
             { autoAlpha: 0 },
@@ -214,6 +231,7 @@ export function useScrollChoreography(rootRef: RefObject<HTMLElement | null>) {
               ease: "power2.out",
               duration: 0.1,
               stagger: { amount: 0.08, from: "random" },
+              immediateRender: false,
             },
             0.24,
           );
